@@ -239,13 +239,11 @@ class PmRenderer
 		}
 		else if (isActive)
 		{
-			g.setColor(new Color(255, 255, 255, 45));
-			g.fillRect(tab.x + 2, tab.y + 2, tab.width - 4, tab.height - 4);
+			drawHighlight(g, sprite, tab, 45);
 		}
 		else if (hover)
 		{
-			g.setColor(new Color(255, 255, 255, 20));
-			g.fillRect(tab.x + 2, tab.y + 2, tab.width - 4, tab.height - 4);
+			drawHighlight(g, sprite, tab, 20);
 		}
 
 		Color textColor = config.tabTextColor();
@@ -288,8 +286,7 @@ class PmRenderer
 		}
 		else if (hover && enabled)
 		{
-			g.setColor(new Color(255, 255, 255, 25));
-			g.fillRect(r.x + 2, r.y + 2, r.width - 4, r.height - 4);
+			drawHighlight(g, sprite, r, 25);
 		}
 
 		int cx = r.x + r.width / 2;
@@ -304,9 +301,27 @@ class PmRenderer
 
 	// ------------------------------------------------------------------ flashing
 
-	private BufferedImage tintSource;
-	private Color tintColor;
-	private BufferedImage tinted;
+	/** Tinted sprite copies per source sprite and colour. */
+	private final java.util.Map<BufferedImage, java.util.Map<Integer, BufferedImage>> tinted = new java.util.IdentityHashMap<>();
+
+	/**
+	 * Lightens the whole stone, edges included, by drawing a white-tinted copy of the sprite on top.
+	 */
+	private void drawHighlight(Graphics2D g, @Nullable BufferedImage sprite, Rectangle r, int alpha)
+	{
+		java.awt.Composite old = g.getComposite();
+		g.setComposite(java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, alpha / 255f));
+		if (sprite != null)
+		{
+			drawNineSlice(g, tint(sprite, Color.WHITE), r);
+		}
+		else
+		{
+			g.setColor(Color.WHITE);
+			g.fillRect(r.x, r.y, r.width, r.height);
+		}
+		g.setComposite(old);
+	}
 
 	/**
 	 * Pulses the tab with the flash colour by drawing a colourised copy of the stone sprite on top,
@@ -345,9 +360,15 @@ class PmRenderer
 	private BufferedImage tint(BufferedImage src, Color color)
 	{
 		Color opaque = new Color(color.getRed(), color.getGreen(), color.getBlue());
-		if (src == tintSource && opaque.equals(tintColor) && tinted != null)
+		if (tinted.size() > 8)
 		{
-			return tinted;
+			tinted.clear();
+		}
+		java.util.Map<Integer, BufferedImage> forSprite = tinted.computeIfAbsent(src, k -> new java.util.HashMap<>());
+		BufferedImage cached = forSprite.get(opaque.getRGB());
+		if (cached != null)
+		{
+			return cached;
 		}
 
 		int w = src.getWidth();
@@ -376,9 +397,7 @@ class PmRenderer
 			}
 		}
 
-		tintSource = src;
-		tintColor = opaque;
-		tinted = out;
+		forSprite.put(opaque.getRGB(), out);
 		return out;
 	}
 
