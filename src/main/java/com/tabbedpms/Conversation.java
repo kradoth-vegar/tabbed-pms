@@ -59,6 +59,24 @@ class Conversation
 		return true;
 	}
 
+	/** Swaps a message for an updated copy, e.g. when a chat command filled in its answer. */
+	boolean replace(PmMessage old, PmMessage updated)
+	{
+		List<PmMessage> list = new ArrayList<>(messages);
+		for (int i = list.size() - 1; i >= 0; i--)
+		{
+			if (list.get(i) == old)
+			{
+				list.set(i, updated);
+				messages.clear();
+				messages.addAll(list);
+				version++;
+				return true;
+			}
+		}
+		return false;
+	}
+
 	void add(PmMessage message, int max)
 	{
 		messages.addLast(message);

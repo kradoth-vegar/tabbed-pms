@@ -34,6 +34,8 @@ class HistoryStore
 		long t;
 		boolean o;
 		String x;
+		/** The text with colour tags, if it has more than one colour. */
+		String r;
 
 		SavedMessage()
 		{
@@ -44,6 +46,12 @@ class HistoryStore
 			this.t = t;
 			this.o = o;
 			this.x = x;
+		}
+
+		SavedMessage(long t, boolean o, String x, String r)
+		{
+			this(t, o, x);
+			this.r = r;
 		}
 	}
 

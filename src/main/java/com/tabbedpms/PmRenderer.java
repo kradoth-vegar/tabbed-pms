@@ -796,10 +796,78 @@ class PmRenderer
 				}
 				runs.add(new Run(m.getPartner() + ": ", m.isOutgoing() ? outName : inName));
 			}
-			runs.add(new Run(m.getText(), textColor));
+			addTextRuns(runs, m, textColor);
 			wrap(runs, measure, width, lines);
 		}
 		return lines;
+	}
+
+	private static final java.util.regex.Pattern TAG = java.util.regex.Pattern.compile("<([^>]*)>");
+
+	/** The message text, split into coloured runs when it carries the game's colour tags. */
+	private static void addTextRuns(List<Run> runs, PmMessage m, Color textColor)
+	{
+		String rich = m.getRich();
+		if (rich == null)
+		{
+			runs.add(new Run(m.getText(), textColor));
+			return;
+		}
+		Color color = textColor;
+		StringBuilder text = new StringBuilder();
+		java.util.regex.Matcher matcher = TAG.matcher(rich);
+		int last = 0;
+		while (matcher.find())
+		{
+			text.append(rich, last, matcher.start());
+			last = matcher.end();
+			String tag = matcher.group(1);
+			Color next = color;
+			if (tag.equals("lt"))
+			{
+				text.append('<');
+				continue;
+			}
+			else if (tag.equals("gt"))
+			{
+				text.append('>');
+				continue;
+			}
+			else if (tag.startsWith("col=") && tag.length() >= 10)
+			{
+				try
+				{
+					next = new Color(Integer.parseInt(tag.substring(4, 10), 16));
+				}
+				catch (NumberFormatException ignored)
+				{
+					// keep the colour
+				}
+			}
+			else if (tag.equals("/col") || tag.equals("colNORMAL"))
+			{
+				next = textColor;
+			}
+			else if (tag.equals("colHIGHLIGHT"))
+			{
+				next = Color.WHITE;
+			}
+			// Other tags are dropped
+			if (!next.equals(color))
+			{
+				if (text.length() > 0)
+				{
+					runs.add(new Run(text.toString(), color));
+					text.setLength(0);
+				}
+				color = next;
+			}
+		}
+		text.append(rich.substring(last));
+		if (text.length() > 0)
+		{
+			runs.add(new Run(text.toString(), color));
+		}
 	}
 
 	private static Color orDefault(@Nullable Color configured, Color fallback)

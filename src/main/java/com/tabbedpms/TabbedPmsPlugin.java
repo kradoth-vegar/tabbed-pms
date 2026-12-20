@@ -470,7 +470,17 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		addMessage(name, message);
 		updateIcon(name, chatIcon(event.getName()), !outgoing);
 		panelDirty = true;
-		persist(name, message);
+		if (message.getText().startsWith("!") && event.getMessageNode() != null)
+		{
+			// Possibly a chat command (!kc, !lvl, ...): RuneLite fills in the answer a moment later, so wait
+			// for it before saving, and show it in the tab when it arrives
+			pendingCommands.add(new PendingCommand(name, message, event.getMessageNode(), event.getMessage(),
+				System.currentTimeMillis() + COMMAND_WAIT_MS));
+		}
+		else
+		{
+			persist(name, message);
+		}
 		if (isNew)
 		{
 			scheduleSave();
@@ -621,6 +631,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	@Subscribe
 	public void onClientTick(ClientTick tick)
 	{
+		checkPendingCommands(false);
 		Widget mesLayer = client.getWidget(InterfaceID.Chatbox.MES_LAYER);
 		inputDialogOpen = mesLayer != null && !mesLayer.isHidden();
 
@@ -1042,7 +1053,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 				{
 					if (!present.contains(HistoryStore.id(sm)))
 					{
-						older.add(new PmMessage(sm.t, sm.o, conversation.getDisplayName(), sm.x));
+						older.add(new PmMessage(sm.t, sm.o, conversation.getDisplayName(), sm.x, sm.r));
 					}
 				}
 				conversation.prependAll(older, MEMORY_MESSAGES);
@@ -1095,7 +1106,8 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		}
 
 		long account = loadedAccount;
-		HistoryStore.SavedMessage saved = new HistoryStore.SavedMessage(message.getTimestamp(), message.isOutgoing(), message.getText());
+		HistoryStore.SavedMessage saved = new HistoryStore.SavedMessage(message.getTimestamp(), message.isOutgoing(), message.getText(),
+			message.getRich());
 		executor.execute(() -> historyStore.append(account, key, saved));
 
 		int stored = conversation.getStoredCount() + 1;
@@ -1125,6 +1137,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	/** Writes the index of conversations (names and previous names). Messages are saved as they arrive. */
 	private void saveNow()
 	{
+		checkPendingCommands(true);
 		if (historyStore == null || !config.saveHistory() || loadedAccount == -1)
 		{
 			return;
@@ -1169,7 +1182,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			List<PmMessage> older = new ArrayList<>();
 			for (HistoryStore.SavedMessage sm : historyStore.readOlder(account, key, alreadyShown, count))
 			{
-				older.add(new PmMessage(sm.t, sm.o, name, sm.x));
+				older.add(new PmMessage(sm.t, sm.o, name, sm.x, sm.r));
 			}
 			SwingUtilities.invokeLater(() -> callback.accept(older));
 		});
@@ -2199,6 +2212,91 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			allVersion++;
 			scheduleSave();
 		}
+	}
+
+	private static final long COMMAND_WAIT_MS = 10_000;
+
+	@lombok.AllArgsConstructor
+	private static class PendingCommand
+	{
+		final String name;
+		PmMessage message;
+		final net.runelite.api.MessageNode node;
+		final String originalValue;
+		final long deadline;
+	}
+
+	private final List<PendingCommand> pendingCommands = new ArrayList<>();
+
+	/**
+	 * Picks up answers RuneLite's chat commands (!kc, !lvl, ...) write into the message after it arrived,
+	 * so the tab shows the same as the normal chat. Client thread.
+	 *
+	 * @param flush save every waiting message now, answered or not
+	 */
+	private void checkPendingCommands(boolean flush)
+	{
+		if (pendingCommands.isEmpty())
+		{
+			return;
+		}
+		long now = System.currentTimeMillis();
+		for (java.util.Iterator<PendingCommand> it = pendingCommands.iterator(); it.hasNext(); )
+		{
+			PendingCommand p = it.next();
+			String value = p.node.getValue();
+			String formatted = p.node.getRuneLiteFormatMessage();
+			String answer = null;
+			if (value != null && !value.equals(p.originalValue))
+			{
+				answer = value;
+			}
+			else if (formatted != null && !formatted.isEmpty())
+			{
+				answer = formatted;
+			}
+
+			if (answer != null)
+			{
+				String text = Text.removeTags(answer).replace("<lt>", "<").replace("<gt>", ">");
+				if (!text.isEmpty() && !text.equals(p.message.getText()))
+				{
+					// Keep the colours the chat shows (e.g. the boss name and kill count highlighted)
+					String rich = answer.contains("<col") ? answer : null;
+					PmMessage updated = new PmMessage(p.message.getTimestamp(), p.message.isOutgoing(), p.message.getPartner(), text, rich);
+					replaceMessage(p.name, p.message, updated);
+					p.message = updated;
+				}
+			}
+
+			if (answer != null || flush || now >= p.deadline)
+			{
+				persist(p.name, p.message);
+				it.remove();
+			}
+		}
+	}
+
+	private void replaceMessage(String name, PmMessage old, PmMessage updated)
+	{
+		List<PmMessage> list = new ArrayList<>(allMessages);
+		int i = list.lastIndexOf(old);
+		if (i >= 0)
+		{
+			list.set(i, updated);
+			allMessages.clear();
+			allMessages.addAll(list);
+			allVersion++;
+		}
+		synchronized (this)
+		{
+			Conversation c = conversations.get(Text.standardize(name));
+			if (c != null)
+			{
+				c.replace(old, updated);
+			}
+		}
+		panelDirty = true;
 	}
 
 	private static String cleanMessage(String raw)
