@@ -263,7 +263,7 @@ class PmRenderer
 		if (paging)
 		{
 			Rectangle left = new Rectangle(tx, y, ARROW_WIDTH, height);
-			drawArrow(g, sprite, left, -1, first > 0, hiddenUnreadLeft, left.contains(mouse));
+			drawArrow(g, sprite, left, -1, first > 0, hiddenUnreadLeft, left.contains(mouse) && !tabsLocked);
 			hits.add(new TabHit(null, translate(left, offset), null, -1));
 			tx += ARROW_WIDTH + tabGap;
 		}
@@ -279,7 +279,7 @@ class PmRenderer
 		{
 			// Right next to the last tab shown
 			Rectangle right = new Rectangle(tx, y, ARROW_WIDTH, height);
-			drawArrow(g, sprite, right, 1, first + count < n, hiddenUnreadRight, right.contains(mouse));
+			drawArrow(g, sprite, right, 1, first + count < n, hiddenUnreadRight, right.contains(mouse) && !tabsLocked);
 			hits.add(new TabHit(null, translate(right, offset), null, 1));
 			tx += ARROW_WIDTH + tabGap;
 		}

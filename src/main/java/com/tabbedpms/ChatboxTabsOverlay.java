@@ -98,6 +98,66 @@ class ChatboxTabsOverlay extends Overlay implements TabSurface
 		return false;
 	}
 
+	private static final int[] MODAL_CONTAINERS = {
+		InterfaceID.Toplevel.MAINMODAL,
+		InterfaceID.ToplevelOsrsStretch.MAINMODAL,
+		InterfaceID.ToplevelPreEoc.MAINMODAL,
+	};
+
+	/** Whether an open game interface (bank, shop, ...) draws something over this area. */
+	private boolean coveredByInterface(Rectangle area)
+	{
+		for (int id : MODAL_CONTAINERS)
+		{
+			Widget modal = client.getWidget(id);
+			if (modal != null && !modal.isHidden() && covers(modal, area, 0))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean covers(Widget w, Rectangle area, int depth)
+	{
+		if (depth > 8)
+		{
+			return false;
+		}
+		for (Widget[] children : new Widget[][]{w.getNestedChildren(), w.getStaticChildren(), w.getDynamicChildren()})
+		{
+			if (children == null)
+			{
+				continue;
+			}
+			for (Widget c : children)
+			{
+				if (c == null || c.isHidden() || c.getWidth() <= 0 || c.getHeight() <= 0)
+				{
+					continue;
+				}
+				Rectangle b = c.getBounds();
+				if (b == null || !b.intersects(area))
+				{
+					continue;
+				}
+				// Layers are just containers, often as big as the whole screen; look at what they hold
+				if (c.getType() == net.runelite.api.widgets.WidgetType.LAYER)
+				{
+					if (covers(c, area, depth + 1))
+					{
+						return true;
+					}
+				}
+				else
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	@Override
 	public Dimension render(Graphics2D g)
 	{
@@ -131,9 +191,18 @@ class ChatboxTabsOverlay extends Overlay implements TabSurface
 			}
 		}
 		int width = anchor.x + anchor.width - left;
-		tabHits = renderer.drawTabs(g, tabs, active, false,
-			left, anchor.y - tabHeight, width, tabHeight, mouse, new Point(0, 0), pager);
-		plugin.showNoteTooltip(tabHits);
+		// A game interface such as the bank can cover the row above the chatbox (in fixed mode it always
+		// does). Then step aside: don't draw the tabs and don't take clicks there.
+		if (coveredByInterface(new Rectangle(left, anchor.y - tabHeight, width, tabHeight)))
+		{
+			tabHits = Collections.emptyList();
+		}
+		else
+		{
+			tabHits = renderer.drawTabs(g, tabs, active, false,
+				left, anchor.y - tabHeight, width, tabHeight, mouse, new Point(0, 0), pager);
+			plugin.showNoteTooltip(tabHits);
+		}
 
 		if (active != null && plugin.isConversationInChatbox() && chatOpen)
 		{

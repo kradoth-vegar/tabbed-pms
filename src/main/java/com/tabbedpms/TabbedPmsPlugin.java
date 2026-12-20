@@ -2020,6 +2020,11 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 					e.consume();
 					return e;
 				}
+				if (tabsLocked())
+				{
+					// Locked: the click goes to the game, as if the tab or arrow wasn't there
+					return e;
+				}
 				if (hit.getArrow() != 0)
 				{
 					if (SwingUtilities.isLeftMouseButton(e))
@@ -2027,11 +2032,6 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 						surface.scrollTabs(hit.getArrow());
 					}
 					e.consume();
-					return e;
-				}
-				if (tabsLocked())
-				{
-					// Locked: the click goes to the game, as if the tab wasn't there
 					return e;
 				}
 
@@ -2059,7 +2059,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	private MouseEvent consumeIfOverUs(MouseEvent e)
 	{
 		TabHit under = tabAt(e.getPoint());
-		boolean onTab = under != null && under.getArrow() == 0;
+		boolean onTab = under != null && under.getArrow() != TabHit.LOCK;
 		if (e.isAltDown() || (onTab && tabsLocked())
 			|| (SwingUtilities.isRightMouseButton(e) && onTab && under.getConversation() != null))
 		{

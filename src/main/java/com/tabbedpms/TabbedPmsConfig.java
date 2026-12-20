@@ -353,4 +353,17 @@ public interface TabbedPmsConfig extends Config
 	{
 		return new Color(30, 27, 22, 235);
 	}
+
+	@Alpha
+	@ConfigItem(
+		keyName = "windowBorder",
+		name = "Window border",
+		description = "Border around the separate PM window. Set the alpha to 0 to hide it",
+		position = 8,
+		section = colorSection
+	)
+	default Color windowBorder()
+	{
+		return new Color(15, 12, 9);
+	}
 }

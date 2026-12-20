@@ -23,7 +23,6 @@ class PmWindowOverlay extends Overlay implements TabSurface
 	private static final int MIN_WIDTH = 160;
 	private static final int MIN_HEIGHT = 70;
 	private static final int PAD = 3;
-	private static final Color BORDER = new Color(15, 12, 9);
 
 	private final Client client;
 	private final TabbedPmsPlugin plugin;
@@ -83,8 +82,15 @@ class PmWindowOverlay extends Overlay implements TabSurface
 	@Override
 	public boolean isOverUs(Point p)
 	{
-		Rectangle w = windowBounds;
-		return w != null && w.contains(p);
+		// Only the tab stones take clicks; the message box and the space beside the tabs are click-through
+		for (TabHit hit : tabHits)
+		{
+			if (hit.getTab().contains(p))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	@Override
@@ -116,12 +122,18 @@ class PmWindowOverlay extends Overlay implements TabSurface
 		net.runelite.api.Point m = client.getMouseCanvasPosition();
 		Point mouse = new Point(m.getX() - offset.x, m.getY() - offset.y);
 
+		// The box starts below the tab stones; the row beside the tabs stays see-through
+		int boxTop = PAD + tabHeight + 1;
 		if (!minimized)
 		{
 			g.setColor(config.windowBackground());
-			g.fillRect(0, 0, size.width, size.height);
-			g.setColor(BORDER);
-			g.drawRect(0, 0, size.width - 1, size.height - 1);
+			g.fillRect(0, boxTop, size.width, size.height - boxTop);
+			Color border = config.windowBorder();
+			if (border.getAlpha() > 0)
+			{
+				g.setColor(border);
+				g.drawRect(0, boxTop, size.width - 1, size.height - boxTop - 1);
+			}
 		}
 
 		Conversation active = plugin.getActive();
@@ -137,7 +149,7 @@ class PmWindowOverlay extends Overlay implements TabSurface
 			return size;
 		}
 
-		Rectangle area = new Rectangle(PAD, PAD + tabHeight + 2, size.width - PAD * 2, size.height - tabHeight - PAD * 2 - 2);
+		Rectangle area = new Rectangle(PAD, boxTop + PAD, size.width - PAD * 2, size.height - boxTop - PAD * 2);
 		List<List<PmRenderer.Run>> lines = renderer.lines(cache, active, plugin.getAllMessages(), plugin.getAllVersion(), area.width - 12, true);
 		String hint = active == null
 			? "No private messages yet."
