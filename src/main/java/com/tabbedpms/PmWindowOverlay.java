@@ -35,6 +35,11 @@ class PmWindowOverlay extends Overlay implements TabSurface
 	private final TabPager pager = new TabPager();
 	private volatile Rectangle historyBounds;
 	private volatile Rectangle windowBounds;
+	/** The resize grip in the bottom-right corner, in canvas coordinates. */
+	private volatile Rectangle gripBounds;
+	private static final int GRIP = 12;
+	private Point resizeStart;
+	private Dimension resizeStartSize;
 
 	@Inject
 	PmWindowOverlay(Client client, TabbedPmsPlugin plugin, TabbedPmsConfig config, PmRenderer renderer)
@@ -90,6 +95,7 @@ class PmWindowOverlay extends Overlay implements TabSurface
 			tabHits = Collections.emptyList();
 			historyBounds = null;
 			windowBounds = null;
+			gripBounds = null;
 			return null;
 		}
 
@@ -127,6 +133,7 @@ class PmWindowOverlay extends Overlay implements TabSurface
 		if (minimized)
 		{
 			historyBounds = null;
+			gripBounds = null;
 			return size;
 		}
 
@@ -138,8 +145,57 @@ class PmWindowOverlay extends Overlay implements TabSurface
 		int maxScroll = renderer.drawMessages(g, area, lines, plugin.getScrollOffset(), hint);
 		plugin.clampScroll(maxScroll);
 
-		historyBounds = new Rectangle(area.x + offset.x, area.y + offset.y, area.width, area.height);
+		historyBounds = new Rectangle(area.x + offset.x, area.y + offset.y, area.width, area.height - GRIP);
 		windowBounds = new Rectangle(offset.x, offset.y, size.width, size.height);
+
+		// A grip in the bottom-right corner to resize the window by dragging it
+		Rectangle grip = new Rectangle(size.width - GRIP - 1, size.height - GRIP - 1, GRIP, GRIP);
+		boolean gripHover = grip.contains(mouse) || resizeStart != null;
+		g.setColor(gripHover ? new Color(255, 255, 255, 200) : new Color(200, 190, 170, 140));
+		for (int i = 3; i <= GRIP - 2; i += 3)
+		{
+			g.drawLine(grip.x + GRIP - 2, grip.y + i, grip.x + i, grip.y + GRIP - 2);
+		}
+		gripBounds = new Rectangle(grip.x + offset.x, grip.y + offset.y, GRIP, GRIP);
 		return size;
+	}
+
+	/** @return true if the press was on the resize grip */
+	synchronized boolean startResize(Point p)
+	{
+		Rectangle grip = gripBounds;
+		Rectangle window = windowBounds;
+		if (grip == null || window == null || !grip.contains(p) || plugin.isWindowMinimized())
+		{
+			return false;
+		}
+		resizeStart = p;
+		resizeStartSize = window.getSize();
+		return true;
+	}
+
+	/** @return true while resizing */
+	synchronized boolean dragResize(Point p)
+	{
+		if (resizeStart == null)
+		{
+			return false;
+		}
+		int w = Math.max(MIN_WIDTH, resizeStartSize.width + p.x - resizeStart.x);
+		int h = Math.max(MIN_HEIGHT, resizeStartSize.height + p.y - resizeStart.y);
+		setPreferredSize(new Dimension(w, h));
+		return true;
+	}
+
+	/** @return true if a resize ended */
+	synchronized boolean endResize()
+	{
+		if (resizeStart == null)
+		{
+			return false;
+		}
+		resizeStart = null;
+		resizeStartSize = null;
+		return true;
 	}
 }

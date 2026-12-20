@@ -34,6 +34,8 @@ class ChatConversationWidgets
 	private Widget hintParent;
 	private Widget hintWidget;
 	private String lastSignature;
+	private String lastMode;
+	private long rebuildAgainAt;
 
 	/** For the scrollbar: total lines, lines that fit, and how far up you can scroll. */
 	@Getter
@@ -65,6 +67,32 @@ class ChatConversationWidgets
 		{
 			hide();
 			return false;
+		}
+
+		// Switching between fixed and resizable, or opaque and transparent, rebuilds the chatbox in a way
+		// that can leave our old widgets invisible. Start over with new ones.
+		// The game finishes rebuilding a little after the switch, so start over once more after a moment.
+		String mode = client.isResized() + "|" + transparent;
+		long now = System.currentTimeMillis();
+		boolean rebuild = false;
+		if (!mode.equals(lastMode))
+		{
+			rebuild = lastMode != null;
+			lastMode = mode;
+			rebuildAgainAt = rebuild ? now + 1000 : 0;
+		}
+		else if (rebuildAgainAt > 0 && now >= rebuildAgainAt)
+		{
+			rebuild = true;
+			rebuildAgainAt = 0;
+		}
+		if (rebuild)
+		{
+			hide();
+			client.refreshChat();
+			lineWidgets.clear();
+			hintWidget = null;
+			hintParent = null;
 		}
 
 		if (parent != linesParent || !stillThere(parent, lineWidgets))

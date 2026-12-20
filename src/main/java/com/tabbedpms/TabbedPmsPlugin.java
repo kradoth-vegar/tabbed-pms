@@ -216,12 +216,23 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		@Override
 		public MouseEvent mousePressed(MouseEvent e)
 		{
+			if (e.getButton() == MouseEvent.BUTTON1 && windowOverlay.startResize(e.getPoint()))
+			{
+				e.consume();
+				return e;
+			}
 			return handleMousePress(e);
 		}
 
 		@Override
 		public MouseEvent mouseReleased(MouseEvent e)
 		{
+			if (windowOverlay.endResize())
+			{
+				overlayManager.saveOverlay(windowOverlay);
+				e.consume();
+				return e;
+			}
 			if (chatboxOverlay.scrollbarRelease())
 			{
 				e.consume();
@@ -233,7 +244,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		@Override
 		public MouseEvent mouseDragged(MouseEvent e)
 		{
-			if (chatboxOverlay.scrollbarDrag(e.getPoint()))
+			if (windowOverlay.dragResize(e.getPoint()) || chatboxOverlay.scrollbarDrag(e.getPoint()))
 			{
 				e.consume();
 			}
@@ -1408,7 +1419,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 
 		// Move the broadcast/news box and split PMs up so the tabs don't cover them
 		int shift = tabsInChatbox ? renderer.tabHeight() : 0;
-		shift(InterfaceID.Chatbox.CHATCRM, shift);
+		shift(InterfaceID.Chatbox.CHATCRM, tabsInChatbox ? crmShift(chatArea, shift) : 0);
 		shift(InterfaceID.PmChat.CONTAINER, hideSplit ? 0 : shift);
 
 		measureChatLayout();
@@ -1435,7 +1446,26 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		}
 
 		// Let the open conversation fill the chatbox. Step aside while an input dialog (e.g. the PM box) is open.
-		conversationInChatbox = tabsInChatbox && chatOpen && !gameInterfaceInChatbox && getActive() != null && !inputDialogOpen;
+		// After switching between fixed/resizable or opaque/transparent, step aside for a few frames so the
+		// game lays out its chat again; the conversation is then drawn fresh (like clicking the tab off and on)
+		String layoutMode = client.isResized() + "|" + inputShadowed;
+		if (!layoutMode.equals(lastLayoutMode))
+		{
+			if (lastLayoutMode != null)
+			{
+				layoutSettleFrames = 10;
+			}
+			lastLayoutMode = layoutMode;
+		}
+		boolean settling = layoutSettleFrames > 0;
+		if (settling)
+		{
+			layoutSettleFrames--;
+			// Measure the chat lines again once the game has laid them out for the new mode
+			chatLayout = null;
+		}
+		conversationInChatbox = tabsInChatbox && chatOpen && !gameInterfaceInChatbox && getActive() != null && !inputDialogOpen
+			&& !settling;
 		// The chat lines make way for the conversation. The game's scrollbar stays (we move its thumb),
 		// unless we have to fall back to drawing everything ourselves
 		setHidden(InterfaceID.Chatbox.SCROLLAREA, conversationInChatbox);
@@ -1605,6 +1635,62 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		}
 	}
 
+	/**
+	 * How far to move the broadcast/news box up so it sits just above the tabs. In fixed mode the box is
+	 * drawn over the top of the chatbox, in resizable mode just above it, so measure where its content is.
+	 */
+	private int crmShift(@javax.annotation.Nullable Widget chatArea, int tabHeight)
+	{
+		Widget crm = client.getWidget(InterfaceID.Chatbox.CHATCRM);
+		if (crm == null || chatArea == null || chatArea.isHidden())
+		{
+			return tabHeight;
+		}
+		int[] state = shifted.get(InterfaceID.Chatbox.CHATCRM);
+		int applied = state != null && state[5] != Integer.MIN_VALUE ? state[5] : 0;
+		int top = crm.getCanvasLocation().getY() + applied;
+		int bottom = contentBottom(crm, crm.getCanvasLocation().getY(), 0);
+		if (bottom <= 0)
+		{
+			return tabHeight;
+		}
+		int tabTop = chatArea.getCanvasLocation().getY() - tabHeight;
+		return Math.max(tabHeight, top + bottom - tabTop);
+	}
+
+	/** The lowest bottom edge of the visible content in a widget, relative to {@code originY}, or 0. */
+	private static int contentBottom(Widget w, int originY, int depth)
+	{
+		int bottom = 0;
+		if (depth > 6)
+		{
+			return 0;
+		}
+		for (Widget[] children : new Widget[][]{w.getStaticChildren(), w.getDynamicChildren(), w.getNestedChildren()})
+		{
+			if (children == null)
+			{
+				continue;
+			}
+			for (Widget c : children)
+			{
+				if (c == null || c.isHidden() || c.getWidth() <= 0 || c.getHeight() <= 0)
+				{
+					continue;
+				}
+				if (c.getType() == net.runelite.api.widgets.WidgetType.LAYER)
+				{
+					bottom = Math.max(bottom, contentBottom(c, originY, depth + 1));
+				}
+				else
+				{
+					bottom = Math.max(bottom, c.getCanvasLocation().getY() + c.getHeight() - originY);
+				}
+			}
+		}
+		return bottom;
+	}
+
 	private void restoreWidgets()
 	{
 		chatWidgets.reset();
@@ -1743,6 +1829,9 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			activate(active == conversation ? null : conversation);
 		}
 	}
+
+	private String lastLayoutMode;
+	private int layoutSettleFrames;
 
 	/** Whether the game's chatbox is minimized (written on the client thread). */
 	private volatile boolean chatCollapsed;
