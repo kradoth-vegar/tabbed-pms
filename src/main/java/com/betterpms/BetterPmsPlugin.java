@@ -1472,8 +1472,23 @@ public class BetterPmsPlugin extends Plugin implements KeyListener
 			chatLayout = null;
 		}
 
+		// When the game puts an interface in the chatbox (a "What would you like to make?" menu, an NPC dialogue,
+		// a quantity box...), it hides its chat display. Close the conversation so the interface is usable.
+		Widget chatDisplay = client.getWidget(InterfaceID.Chatbox.CHATDISPLAY);
+		boolean gameInterfaceInChatbox = chatDisplay == null || chatDisplay.isSelfHidden();
+		if (gameInterfaceInChatbox && tabsInChatbox)
+		{
+			synchronized (this)
+			{
+				if (active != null)
+				{
+					activate(null);
+				}
+			}
+		}
+
 		// Let the open conversation fill the chatbox. Step aside while an input dialog (e.g. the PM box) is open.
-		conversationInChatbox = tabsInChatbox && chatOpen && getActive() != null && !inputDialogOpen;
+		conversationInChatbox = tabsInChatbox && chatOpen && !gameInterfaceInChatbox && getActive() != null && !inputDialogOpen;
 		// The chat lines make way for the conversation. The game's scrollbar stays (we move its thumb),
 		// unless we have to fall back to drawing everything ourselves
 		setHidden(InterfaceID.Chatbox.SCROLLAREA, conversationInChatbox);
