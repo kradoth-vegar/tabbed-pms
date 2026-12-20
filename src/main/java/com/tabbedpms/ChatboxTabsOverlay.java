@@ -119,8 +119,20 @@ class ChatboxTabsOverlay extends Overlay implements TabSurface
 		Conversation active = plugin.getActive();
 
 		int tabHeight = renderer.tabHeight();
+		// Start the tabs where the game's own chat buttons start, so they line up with the "All" stone
+		int left = anchor.x;
+		Widget allButton = client.getWidget(InterfaceID.Chatbox.CHAT_ALL);
+		if (allButton != null && !allButton.isHidden())
+		{
+			Rectangle all = allButton.getBounds();
+			if (all.x > anchor.x && all.x < anchor.x + anchor.width / 2)
+			{
+				left = all.x;
+			}
+		}
+		int width = anchor.x + anchor.width - left;
 		tabHits = renderer.drawTabs(g, tabs, active, false,
-			anchor.x, anchor.y - tabHeight, anchor.width, tabHeight, mouse, new Point(0, 0), pager);
+			left, anchor.y - tabHeight, width, tabHeight, mouse, new Point(0, 0), pager);
 		plugin.showNoteTooltip(tabHits);
 
 		if (active != null && plugin.isConversationInChatbox() && chatOpen)

@@ -37,7 +37,9 @@ class PmRenderer
 	static final int DEFAULT_TAB_HEIGHT = 22;
 	private static final int TAB_MIN_WIDTH = 40;
 	private static final int TAB_MAX_WIDTH = 120;
-	private static final int TAB_GAP = 2;
+	private static final int DEFAULT_TAB_GAP = 2;
+	/** Space between tabs; matches the gap between the game's own chat buttons. */
+	private int tabGap = DEFAULT_TAB_GAP;
 	private static final int CLOSE_SIZE = 9;
 	private static final int TEXT_PAD = 6;
 	private static final int FLASH_PERIOD_MS = 500;
@@ -77,6 +79,18 @@ class PmRenderer
 		return allButton != null && allButton.getHeight() > 0 ? allButton.getHeight() : DEFAULT_TAB_HEIGHT;
 	}
 
+	private int nativeButtonGap()
+	{
+		Widget all = client.getWidget(InterfaceID.Chatbox.CHAT_ALL);
+		Widget game = client.getWidget(InterfaceID.Chatbox.CHAT_GAME);
+		if (all == null || game == null || all.isHidden() || game.isHidden())
+		{
+			return DEFAULT_TAB_GAP;
+		}
+		int gap = game.getRelativeX() - (all.getRelativeX() + all.getWidth());
+		return gap >= 0 && gap <= 10 ? gap : DEFAULT_TAB_GAP;
+	}
+
 	String ownName()
 	{
 		Player local = client.getLocalPlayer();
@@ -98,6 +112,7 @@ class PmRenderer
 	{
 		g.setFont(FontManager.getRunescapeSmallFont());
 		FontMetrics fm = g.getFontMetrics();
+		tabGap = nativeButtonGap();
 
 		int n = tabs.size();
 		int[] widths = new int[n];
@@ -105,14 +120,14 @@ class PmRenderer
 		for (int i = 0; i < n; i++)
 		{
 			widths[i] = tabWidth(fm, tabs.get(i));
-			total += widths[i] + TAB_GAP;
+			total += widths[i] + tabGap;
 		}
-		int allWidth = withAll ? tabWidth(fm, null) + TAB_GAP : 0;
+		int allWidth = withAll ? tabWidth(fm, null) + tabGap : 0;
 
 		// Page through the tabs when there are more than allowed, or they don't fit
 		int maxVisible = Math.max(1, config.maxVisibleTabs());
 		boolean paging = n > maxVisible || allWidth + total > maxWidth;
-		int available = maxWidth - allWidth - (paging ? 2 * (ARROW_WIDTH + TAB_GAP) : 0);
+		int available = maxWidth - allWidth - (paging ? 2 * (ARROW_WIDTH + tabGap) : 0);
 
 		int first = paging ? Math.max(0, Math.min(pager.first, n - 1)) : 0;
 		int activeIndex = active != null ? tabs.indexOf(active) : -1;
@@ -167,14 +182,14 @@ class PmRenderer
 			Rectangle left = new Rectangle(tx, y, ARROW_WIDTH, height);
 			drawArrow(g, sprite, left, -1, first > 0, hiddenUnreadLeft, left.contains(mouse));
 			hits.add(new TabHit(null, translate(left, offset), null, -1));
-			tx += ARROW_WIDTH + TAB_GAP;
+			tx += ARROW_WIDTH + tabGap;
 		}
 
 		for (int i = first; i < first + count; i++)
 		{
 			Conversation c = tabs.get(i);
 			hits.add(drawTab(g, fm, sprite, c, c == active, tx, y, widths[i], height, mouse, offset));
-			tx += widths[i] + TAB_GAP;
+			tx += widths[i] + tabGap;
 		}
 
 		if (paging)
@@ -193,7 +208,7 @@ class PmRenderer
 		return Math.max(TAB_MIN_WIDTH, Math.min(TAB_MAX_WIDTH, w));
 	}
 
-	private static int countFitting(int[] widths, int first, int available, int maxVisible)
+	private int countFitting(int[] widths, int first, int available, int maxVisible)
 	{
 		int used = 0;
 		int count = 0;
@@ -203,7 +218,7 @@ class PmRenderer
 			{
 				break;
 			}
-			used += widths[i] + TAB_GAP;
+			used += widths[i] + tabGap;
 			count++;
 		}
 		return Math.max(1, count);

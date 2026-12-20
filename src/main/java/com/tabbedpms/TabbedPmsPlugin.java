@@ -41,6 +41,7 @@ import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.events.ScriptCallbackEvent;
+import net.runelite.api.events.ScriptPostFired;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.VarClientID;
 import net.runelite.api.widgets.Widget;
@@ -1385,14 +1386,31 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			if (conversationDrawnByGame)
 			{
 				clampScroll(chatWidgets.getMaxScroll());
-				chatWidgets.updateScrollbar(getScrollOffset(), chatWidgets.getMaxScroll(),
-					chatWidgets.getVisibleLines(), chatWidgets.getTotalLines());
+				placeScrollbar();
 			}
 		}
 		else
 		{
 			conversationDrawnByGame = false;
 			chatWidgets.hide();
+		}
+	}
+
+	private void placeScrollbar()
+	{
+		chatWidgets.updateScrollbar(getScrollOffset(), chatWidgets.getMaxScroll(),
+			chatWidgets.getVisibleLines(), chatWidgets.getTotalLines());
+	}
+
+	@Subscribe
+	public void onScriptPostFired(ScriptPostFired event)
+	{
+		// The game redraws its chat scrollbar for the normal chat when the chat updates or is scrolled.
+		// Put the thumb straight back so it doesn't flicker between the two positions.
+		int id = event.getScriptId();
+		if (conversationDrawnByGame && (id == ScriptID.UPDATE_SCROLLBAR || id == ScriptID.BUILD_CHATBOX))
+		{
+			placeScrollbar();
 		}
 	}
 
@@ -1562,6 +1580,12 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		if (!openTabs.contains(conversation) && (message.isOutgoing() || config.openOnIncoming()))
 		{
 			openTabs.add(conversation);
+		}
+
+		if (message.isOutgoing() && conversation != active)
+		{
+			// Always show the tab of the player you just messaged
+			activate(conversation);
 		}
 
 		boolean readInPanel = panelVisible && Text.standardize(name).equals(panelSelectedKey);

@@ -197,7 +197,7 @@ class ChatConversationWidgets
 
 	private static final java.util.Set<Integer> THUMB_TOP = java.util.Set.of(789, 1187);
 	private static final java.util.Set<Integer> THUMB_MIDDLE = java.util.Set.of(790, 1188);
-	private static final java.util.Set<Integer> THUMB_BOTTOM = java.util.Set.of(791, 1190);
+	private static final java.util.Set<Integer> THUMB_BOTTOM = java.util.Set.of(791, 1189);
 	private static final java.util.Set<Integer> ARROW_UP = java.util.Set.of(773, 1185);
 	private static final java.util.Set<Integer> ARROW_DOWN = java.util.Set.of(788, 1186);
 
@@ -270,9 +270,10 @@ class ChatConversationWidgets
 			: Math.max(ends + 2, Math.min(trackHeight, trackHeight * visible / Math.max(1, total)));
 		int thumbY = trackTop + (maxScroll > 0 ? (trackHeight - thumbHeight) * (maxScroll - scroll) / maxScroll : 0);
 
-		place(top, thumbY, top.getHeight());
-		place(middle, thumbY + top.getHeight(), Math.max(0, thumbHeight - ends));
-		place(bottom, thumbY + thumbHeight - bottom.getHeight(), bottom.getHeight());
+		boolean changed = place(top, thumbY, top.getHeight());
+		changed |= place(middle, thumbY + top.getHeight(), Math.max(0, thumbHeight - ends));
+		changed |= place(bottom, thumbY + thumbHeight - bottom.getHeight(), bottom.getHeight());
+		lastPlaceChanged = changed;
 		scrollbarMoved = true;
 
 		java.awt.Rectangle b = bar.getBounds();
@@ -283,14 +284,19 @@ class ChatConversationWidgets
 		return true;
 	}
 
-	private static void place(Widget w, int y, int height)
+	@Getter
+	private boolean lastPlaceChanged;
+
+	private static boolean place(Widget w, int y, int height)
 	{
-		if (w.getOriginalY() != y || w.getOriginalHeight() != height)
+		if (w.getOriginalY() != y || w.getOriginalHeight() != height || w.getRelativeY() != y || w.getHeight() != height)
 		{
 			w.setOriginalY(y);
 			w.setOriginalHeight(height);
 			w.revalidate();
+			return true;
 		}
+		return false;
 	}
 
 	void hide()
