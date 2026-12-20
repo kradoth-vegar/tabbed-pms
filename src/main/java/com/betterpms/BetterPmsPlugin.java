@@ -69,7 +69,7 @@ import net.runelite.client.util.Text;
 @Slf4j
 @PluginDescriptor(
 	name = "Better PMs",
-	internalName = "betterpms",
+	internalName = "better-pms",
 	description = "WoW-style private message tabs, one per person, above the chatbox or in their own window",
 	tags = {"pm", "private", "message", "chat", "tabs", "whisper"}
 )

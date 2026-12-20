@@ -17,7 +17,7 @@ conversation shown on its own.
 - **Side panel** with all your conversations, newest first: search (including the whole saved history),
   online status and world, unread counts, a list of online friends for a new message, and older messages
   on demand.
-- **Saved history** per account on your own computer (`.runelite/plugin-data/betterpms`), unlimited or
+- **Saved history** per account on your own computer (`.runelite/plugin-data/better-pms`), unlimited or
   capped. Nothing is sent anywhere.
 - **Hover info:** hold Shift over a tab for the player's note (from the Friend Notes plugin) and Ctrl
   for their previous names. Both keys can be changed.
