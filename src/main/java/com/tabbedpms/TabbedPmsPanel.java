@@ -68,6 +68,8 @@ class TabbedPmsPanel extends PluginPanel
 
 	private final JLabel chatName = new JLabel();
 	private final JLabel chatWorld = new JLabel();
+	private static final String REPLY_TEXT = "Reply in game (Tab)";
+	private final JButton reply = new JButton();
 	private final JPanel messagesPanel = new JPanel();
 	private final JScrollPane messagesScroll;
 
@@ -245,7 +247,7 @@ class TabbedPmsPanel extends PluginPanel
 		messagesScroll.getVerticalScrollBar().setUnitIncrement(16);
 		chat.add(messagesScroll, BorderLayout.CENTER);
 
-		JButton reply = new JButton("Reply in game (Tab)");
+		reply.setText(REPLY_TEXT);
 		reply.setBackground(ACCENT);
 		reply.setForeground(Color.WHITE);
 		reply.setFocusPainted(false);
@@ -574,6 +576,7 @@ class TabbedPmsPanel extends PluginPanel
 		row.setOpaque(false);
 		JLabel name = new JLabel(nameWithWorld(s));
 		name.setFont(FontManager.getRunescapeBoldFont());
+		setChatIcon(name, s);
 		name.setForeground(s.getWorld() > 0 ? ONLINE : Color.WHITE);
 		row.add(name, BorderLayout.CENTER);
 
@@ -660,9 +663,16 @@ class TabbedPmsPanel extends PluginPanel
 		return card;
 	}
 
+	private static void setChatIcon(JLabel label, PanelState.Summary s)
+	{
+		label.setIcon(s.getIcon() != null ? new javax.swing.ImageIcon(s.getIcon()) : null);
+		label.setIconTextGap(3);
+	}
+
 	private void showChat(PanelState.Summary s, List<PmMessage> messages)
 	{
 		chatName.setText(nameWithWorld(s));
+		setChatIcon(chatName, s);
 		chatName.setForeground(s.getWorld() > 0 ? ONLINE : Color.WHITE);
 		// Online friends show their world in the name, so no second line is needed
 		chatWorld.setVisible(s.getWorld() <= 0);
@@ -671,6 +681,11 @@ class TabbedPmsPanel extends PluginPanel
 			chatWorld.setText(s.getWorld() == 0 ? "Offline" : "Not on friends list");
 			chatWorld.setForeground(OFFLINE);
 		}
+
+		// Friends who are offline can't be messaged
+		boolean offline = s.getWorld() == 0;
+		reply.setEnabled(!offline);
+		reply.setText(offline ? "Player is offline" : REPLY_TEXT);
 
 		if (!s.getKey().equals(shownChatKey))
 		{

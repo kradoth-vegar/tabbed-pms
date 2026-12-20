@@ -291,6 +291,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	@Override
 	protected void startUp()
 	{
+		renderer.setIconLookup(this::iconOf);
 		overlayManager.add(chatboxOverlay);
 		overlayManager.add(windowOverlay);
 		keyManager.registerKeyListener(this);
@@ -418,6 +419,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			isNew = !conversations.containsKey(Text.standardize(name));
 		}
 		addMessage(name, message);
+		updateIcon(name, chatIcon(event.getName()), !outgoing);
 		panelDirty = true;
 		persist(name, message);
 		if (isNew)
@@ -479,6 +481,36 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	private int chatViewFor(int button)
 	{
 		return chatViews[button];
+	}
+
+	/** Index of the Private button in CHAT_FILTER_BUTTONS. */
+	private static final int PRIVATE_BUTTON = 3;
+
+	/** While the game's own Private tab is showing, the messages are seen there, so nothing is unread. */
+	private void markReadInPrivateTab()
+	{
+		if (!config.privateTabMarksRead() || conversationInChatbox
+			|| client.getVarcIntValue(VarClientID.CHAT_VIEW) != chatViewFor(PRIVATE_BUTTON))
+		{
+			return;
+		}
+		Widget chatArea = client.getWidget(InterfaceID.Chatbox.CHATAREA);
+		Widget chatDisplay = client.getWidget(InterfaceID.Chatbox.CHATDISPLAY);
+		if (chatArea == null || chatArea.isHidden() || chatDisplay == null || chatDisplay.isSelfHidden())
+		{
+			return;
+		}
+		synchronized (this)
+		{
+			for (Conversation c : conversations.values())
+			{
+				if (c.getUnread() > 0)
+				{
+					c.setUnread(0);
+					panelDirty = true;
+				}
+			}
+		}
 	}
 
 	private boolean isDefaultAction(int widgetId, String option)
@@ -554,6 +586,8 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			}
 			learnChatViewFor = -1;
 		}
+
+		markReadInPrivateTab();
 
 		if (panelDirty && panel != null)
 		{
@@ -924,6 +958,10 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 				conversation.prependAll(older, MEMORY_MESSAGES);
 				conversation.setStoredCount(Math.max(conversation.getStoredCount(), l.total));
 				l.previousNames.forEach(conversation::addPreviousName);
+				if (l.icon != null && conversation.getIcon() < 0)
+				{
+					conversation.setIcon(l.icon);
+				}
 			}
 		}
 		rebuildAllMessages();
@@ -1013,6 +1051,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			HistoryStore.IndexEntry entry = new HistoryStore.IndexEntry();
 			entry.name = c.getDisplayName();
 			entry.previousNames = c.getPreviousNames();
+			entry.icon = c.getIcon() >= 0 ? c.getIcon() : null;
 			index.conversations.put(e.getKey(), entry);
 		}
 
@@ -1106,7 +1145,8 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 				last != null && last.isOutgoing(),
 				c.getUnread(),
 				openList.contains(c),
-				c.getStoredCount());
+				c.getStoredCount(),
+				renderer.iconImage(c.getIcon()));
 			summaries.add(s);
 
 			if (e.getKey().equals(selectedKey))
@@ -1228,9 +1268,27 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		{
 			if (client.getGameState() == GameState.LOGGED_IN && !inputDialogOpen)
 			{
-				client.runScript(ScriptID.OPEN_PRIVATE_MESSAGE_INTERFACE, name);
+				openPmBox(name);
 			}
 		});
+	}
+
+	/** Opens the game's PM box for a player, unless they are a friend who is offline. Client thread. */
+	private void openPmBox(String name)
+	{
+		if (isOfflineFriend(name))
+		{
+			client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", name + " is offline.", null);
+			return;
+		}
+		client.runScript(ScriptID.OPEN_PRIVATE_MESSAGE_INTERFACE, name);
+	}
+
+	private boolean isOfflineFriend(String name)
+	{
+		FriendContainer friends = client.getFriendContainer();
+		Friend friend = friends != null ? friends.findByName(name) : null;
+		return friend != null && friend.getWorld() == 0;
 	}
 
 	/** Called from the panel (EDT). */
@@ -1330,6 +1388,19 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 
 		Widget chatArea = client.getWidget(InterfaceID.Chatbox.CHATAREA);
 		boolean chatOpen = chatArea != null && !chatArea.isHidden();
+		chatCollapsed = !chatOpen;
+		if (chatOpen)
+		{
+			int view = client.getVarcIntValue(VarClientID.CHAT_VIEW);
+			for (int i = 0; i < CHAT_FILTER_BUTTONS.length; i++)
+			{
+				if (chatViews[i] == view)
+				{
+					lastChatButton = i;
+					break;
+				}
+			}
+		}
 		boolean tabsInChatbox = !config.separateWindow() && hasOpenTabs();
 
 		// Move the broadcast/news box and split PMs up so the tabs don't cover them
@@ -1549,6 +1620,11 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 
 	private void readInputStyle(Widget input)
 	{
+		// The input line shows your own chat icon (ironman, leagues, ...) in front of your name
+		String inputText = input.getText();
+		int colon = inputText.indexOf(':');
+		renderer.setOwnIcon(chatIcon(colon >= 0 ? inputText.substring(0, colon) : inputText));
+
 		Color base = new Color(input.getTextColor());
 		inputNameColor = base;
 		inputHintColor = base;
@@ -1652,11 +1728,43 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		{
 			activate(null);
 		}
+		else if (chatCollapsed)
+		{
+			// The chatbox is minimized: open it and show the conversation
+			activate(conversation);
+			clientThread.invoke(this::expandChatbox);
+		}
 		else
 		{
 			// Clicking the open tab again goes back to the normal chat
 			activate(active == conversation ? null : conversation);
 		}
+	}
+
+	/** Whether the game's chatbox is minimized (written on the client thread). */
+	private volatile boolean chatCollapsed;
+	/** The native chat tab that was showing last, used when opening a minimized chatbox. */
+	private int lastChatButton;
+
+	/** Opens a minimized chatbox the same way clicking its last chat tab button does. Client thread. */
+	private void expandChatbox()
+	{
+		Widget chatArea = client.getWidget(InterfaceID.Chatbox.CHATAREA);
+		if (chatArea != null && !chatArea.isHidden())
+		{
+			return;
+		}
+		Widget button = client.getWidget(CHAT_FILTER_BUTTONS[lastChatButton]);
+		Object[] onOp = button != null ? button.getOnOpListener() : null;
+		if (onOp == null)
+		{
+			return;
+		}
+		client.createScriptEventBuilder(onOp)
+			.setSource(button)
+			.setOp(1)
+			.build()
+			.run();
 	}
 
 	private synchronized void closeTab(Conversation conversation)
@@ -1851,7 +1959,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		swallowTab = true;
 		e.consume();
 
-		clientThread.invoke(() -> client.runScript(ScriptID.OPEN_PRIVATE_MESSAGE_INTERFACE, name));
+		clientThread.invoke(() -> openPmBox(name));
 	}
 
 	@Override
@@ -1880,6 +1988,52 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			name = name.substring(0, level);
 		}
 		return Text.toJagexName(name).trim();
+	}
+
+	private static final java.util.regex.Pattern IMG_TAG = java.util.regex.Pattern.compile("<img=(\\d+)>");
+
+	/** The chat icon index in a name like "<img=2>Name", or -1. */
+	private static int chatIcon(String raw)
+	{
+		if (raw == null)
+		{
+			return -1;
+		}
+		java.util.regex.Matcher m = IMG_TAG.matcher(raw);
+		return m.find() ? Integer.parseInt(m.group(1)) : -1;
+	}
+
+	/** Client thread. */
+	private int iconOf(String name)
+	{
+		Conversation c;
+		synchronized (this)
+		{
+			c = conversations.get(Text.standardize(name));
+		}
+		return c != null ? c.getIcon() : -1;
+	}
+
+	/**
+	 * Remembers a player's chat icon. A received message always shows the sender's current icon, so
+	 * no icon there means none; for sent messages only an icon that is there is trusted.
+	 */
+	private void updateIcon(String name, int icon, boolean definitive)
+	{
+		if (icon < 0 && !definitive)
+		{
+			return;
+		}
+		Conversation c;
+		synchronized (this)
+		{
+			c = conversations.get(Text.standardize(name));
+		}
+		if (c != null && c.setIcon(icon))
+		{
+			allVersion++;
+			scheduleSave();
+		}
 	}
 
 	private static String cleanMessage(String raw)

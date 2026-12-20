@@ -91,6 +91,82 @@ class PmRenderer
 		return gap >= 0 && gap <= 10 ? gap : DEFAULT_TAB_GAP;
 	}
 
+	// ------------------------------------------------------------------ chat icons
+
+	private volatile int ownIcon = -1;
+	private java.util.function.ToIntFunction<String> iconLookup = name -> -1;
+	private final Map<Integer, BufferedImage> iconImages = new HashMap<>();
+
+	void setOwnIcon(int icon)
+	{
+		ownIcon = icon;
+	}
+
+	void setIconLookup(java.util.function.ToIntFunction<String> lookup)
+	{
+		iconLookup = lookup;
+	}
+
+	/** The game's chat icon (ironman, leagues, ...) as an image, or null. */
+	@Nullable
+	synchronized BufferedImage iconImage(int index)
+	{
+		if (index < 0)
+		{
+			return null;
+		}
+		BufferedImage cached = iconImages.get(index);
+		if (cached != null)
+		{
+			return cached;
+		}
+		net.runelite.api.IndexedSprite[] icons = client.getModIcons();
+		if (icons == null || index >= icons.length || icons[index] == null)
+		{
+			return null;
+		}
+		net.runelite.api.IndexedSprite s = icons[index];
+		int w = s.getWidth();
+		int h = s.getHeight();
+		int ow = Math.max(s.getOriginalWidth(), s.getOffsetX() + w);
+		int oh = Math.max(s.getOriginalHeight(), s.getOffsetY() + h);
+		if (w <= 0 || h <= 0 || ow <= 0 || oh <= 0)
+		{
+			return null;
+		}
+		BufferedImage img = new BufferedImage(ow, oh, BufferedImage.TYPE_INT_ARGB);
+		byte[] pixels = s.getPixels();
+		int[] palette = s.getPalette();
+		for (int y = 0; y < h; y++)
+		{
+			for (int x = 0; x < w; x++)
+			{
+				int p = pixels[y * w + x] & 0xFF;
+				if (p != 0 && p < palette.length)
+				{
+					img.setRGB(x + s.getOffsetX(), y + s.getOffsetY(), 0xFF000000 | palette[p]);
+				}
+			}
+		}
+		iconImages.put(index, img);
+		return img;
+	}
+
+	private int iconWidth(int index)
+	{
+		BufferedImage img = iconImage(index);
+		return img != null ? img.getWidth() : 0;
+	}
+
+	private void drawIcon(Graphics2D g, int index, int x, int baseline)
+	{
+		BufferedImage img = iconImage(index);
+		if (img != null)
+		{
+			g.drawImage(img, x, baseline - img.getHeight() + 1, null);
+		}
+	}
+
 	String ownName()
 	{
 		Player local = client.getLocalPlayer();
@@ -204,8 +280,14 @@ class PmRenderer
 
 	private int tabWidth(FontMetrics fm, @Nullable Conversation c)
 	{
-		int w = fm.stringWidth(label(c)) + TEXT_PAD * 2 + (c != null ? CLOSE_SIZE + 4 : 0);
+		int w = fm.stringWidth(label(c)) + TEXT_PAD * 2 + (c != null ? CLOSE_SIZE + 4 : 0) + tabIconSpace(c);
 		return Math.max(TAB_MIN_WIDTH, Math.min(TAB_MAX_WIDTH, w));
+	}
+
+	private int tabIconSpace(@Nullable Conversation c)
+	{
+		BufferedImage icon = c != null ? iconImage(c.getIcon()) : null;
+		return icon != null ? icon.getWidth() + 1 : 0;
 	}
 
 	private int countFitting(int[] widths, int first, int available, int maxVisible)
@@ -247,9 +329,16 @@ class PmRenderer
 		}
 
 		Color textColor = config.tabTextColor();
-		int maxLabel = tab.width - TEXT_PAD * 2 - (close != null ? CLOSE_SIZE + 2 : 0);
+		int iconSpace = tabIconSpace(c);
+		int maxLabel = tab.width - TEXT_PAD * 2 - (close != null ? CLOSE_SIZE + 2 : 0) - iconSpace;
 		String text = truncate(label(c), fm, maxLabel);
-		int textX = close != null ? tab.x + TEXT_PAD : tab.x + (tab.width - fm.stringWidth(text)) / 2;
+		int textX = close != null ? tab.x + TEXT_PAD : tab.x + (tab.width - fm.stringWidth(text) - iconSpace) / 2;
+		if (iconSpace > 0)
+		{
+			BufferedImage icon = iconImage(c.getIcon());
+			g.drawImage(icon, textX, tab.y + (height - icon.getHeight()) / 2, null);
+			textX += iconSpace;
+		}
 		int textY = tab.y + (height + fm.getAscent() - fm.getDescent()) / 2;
 		drawShadowed(g, text, textX, textY, isActive ? brighter(textColor) : textColor);
 
@@ -575,6 +664,12 @@ class PmRenderer
 			int x = area.x + leftPad;
 			for (Run run : lines.get(i))
 			{
+				if (run.getIcon() >= 0)
+				{
+					drawIcon(g, run.getIcon(), x, baseline);
+					x += iconWidth(run.getIcon());
+					continue;
+				}
 				drawText(g, run.getText(), x, baseline, run.getColor(), shadow);
 				x += fm.stringWidth(run.getText());
 			}
@@ -633,13 +728,23 @@ class PmRenderer
 			{
 				runs.add(new Run("[" + timeFormat.format(new Date(m.getTimestamp())) + "] ", timeColor));
 			}
+			int partnerIcon = iconLookup.applyAsInt(m.getPartner());
 			if (conversationView)
 			{
+				int icon = m.isOutgoing() ? ownIcon : partnerIcon;
+				if (icon >= 0)
+				{
+					runs.add(new Run("", m.isOutgoing() ? outName : inName, icon));
+				}
 				runs.add(m.isOutgoing() ? new Run(own + ": ", outName) : new Run(m.getPartner() + ": ", inName));
 			}
 			else
 			{
 				runs.add(new Run(m.isOutgoing() ? "To " : "From ", plain));
+				if (partnerIcon >= 0)
+				{
+					runs.add(new Run("", m.isOutgoing() ? outName : inName, partnerIcon));
+				}
 				runs.add(new Run(m.getPartner() + ": ", m.isOutgoing() ? outName : inName));
 			}
 			runs.add(new Run(m.getText(), textColor));
@@ -667,13 +772,26 @@ class PmRenderer
 		}
 	}
 
-	private static void wrap(List<Run> runs, java.util.function.ToIntFunction<String> fm, int width, List<List<Run>> out)
+	private void wrap(List<Run> runs, java.util.function.ToIntFunction<String> fm, int width, List<List<Run>> out)
 	{
 		List<Run> line = new ArrayList<>();
 		int lineWidth = 0;
 
 		for (Run run : runs)
 		{
+			if (run.getIcon() >= 0)
+			{
+				int iw = iconWidth(run.getIcon());
+				if (lineWidth + iw > width && lineWidth > 0)
+				{
+					out.add(line);
+					line = new ArrayList<>();
+					lineWidth = 0;
+				}
+				line.add(run);
+				lineWidth += iw;
+				continue;
+			}
 			List<String> words = new ArrayList<>();
 			int startIdx = 0;
 			String s = run.getText();
@@ -742,6 +860,11 @@ class PmRenderer
 		StringBuilder sb = new StringBuilder();
 		for (Run run : line)
 		{
+			if (run.getIcon() >= 0)
+			{
+				sb.append("<img=").append(run.getIcon()).append('>');
+				continue;
+			}
 			sb.append("<col=").append(String.format("%06x", run.getColor().getRGB() & 0xFFFFFF)).append('>')
 				.append(run.getText().replace("<", "<lt>").replace(">", "<gt>"))
 				.append("</col>");
@@ -771,10 +894,18 @@ class PmRenderer
 	}
 
 	@Value
+	@lombok.AllArgsConstructor
 	static class Run
 	{
 		String text;
 		Color color;
+		/** A chat icon drawn instead of text, or -1. */
+		int icon;
+
+		Run(String text, Color color)
+		{
+			this(text, color, -1);
+		}
 	}
 
 	/**
@@ -823,6 +954,7 @@ class PmRenderer
 		h = h * 31 + rgb(config.theirNameColor());
 		h = h * 31 + rgb(config.yourNameColor());
 		h = h * 31 + ownName().hashCode();
+		h = h * 31 + ownIcon;
 		return h;
 	}
 

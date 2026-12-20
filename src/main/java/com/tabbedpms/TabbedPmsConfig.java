@@ -189,6 +189,17 @@ public interface TabbedPmsConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "privateTabMarksRead",
+		name = "Private tab marks read",
+		description = "Stop tabs flashing while the game's own Private chat tab is open, since the messages show there",
+		position = 6
+	)
+	default boolean privateTabMarksRead()
+	{
+		return true;
+	}
+
+	@ConfigItem(
 		keyName = "showTimestamps",
 		name = "Show timestamps",
 		description = "Show the time of each message",

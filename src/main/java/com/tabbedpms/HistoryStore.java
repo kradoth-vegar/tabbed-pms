@@ -51,6 +51,8 @@ class HistoryStore
 	{
 		String name;
 		List<String> previousNames = new ArrayList<>();
+		/** Chat icon index, or null for none/unknown. */
+		Integer icon;
 	}
 
 	static class Index
@@ -65,6 +67,7 @@ class HistoryStore
 		String key;
 		String name;
 		List<String> previousNames;
+		Integer icon;
 		List<SavedMessage> recent;
 		int total;
 	}
@@ -133,6 +136,7 @@ class HistoryStore
 			l.key = e.getKey();
 			l.name = e.getValue().name;
 			l.previousNames = e.getValue().previousNames != null ? e.getValue().previousNames : Collections.emptyList();
+			l.icon = e.getValue().icon;
 			Deque<SavedMessage> tail = new ArrayDeque<>();
 			l.total = readTail(file(account, e.getKey()), recent, tail);
 			l.recent = new ArrayList<>(tail);

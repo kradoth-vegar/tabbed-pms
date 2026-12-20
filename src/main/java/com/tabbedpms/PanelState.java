@@ -24,6 +24,9 @@ class PanelState
 		boolean tabOpen;
 		/** Messages saved on disk, which can be more than are kept in memory. */
 		int storedTotal;
+		/** The player's chat icon (ironman, leagues, ...), if known. */
+		@Nullable
+		java.awt.image.BufferedImage icon;
 	}
 
 	@Value

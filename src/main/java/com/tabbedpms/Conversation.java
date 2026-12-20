@@ -22,6 +22,10 @@ class Conversation
 	@Setter
 	private volatile int unread;
 
+	/** The player's chat icon (ironman, leagues, ...) as a mod icon index, or -1 for none. */
+	@Getter
+	private volatile int icon = -1;
+
 	/**
 	 * Bumped every time the messages change, so views know when to rebuild.
 	 */
@@ -41,6 +45,18 @@ class Conversation
 	Conversation(String displayName)
 	{
 		this.displayName = displayName;
+	}
+
+	/** @return true if the icon changed */
+	boolean setIcon(int icon)
+	{
+		if (this.icon == icon)
+		{
+			return false;
+		}
+		this.icon = icon;
+		version++;
+		return true;
 	}
 
 	void add(PmMessage message, int max)
