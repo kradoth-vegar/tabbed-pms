@@ -1,4 +1,4 @@
-package com.betterpms;
+package com.tabbedpms;
 
 import java.awt.Color;
 import java.awt.Dimension;
@@ -26,8 +26,8 @@ class PmWindowOverlay extends Overlay implements TabSurface
 	private static final Color BORDER = new Color(15, 12, 9);
 
 	private final Client client;
-	private final BetterPmsPlugin plugin;
-	private final BetterPmsConfig config;
+	private final TabbedPmsPlugin plugin;
+	private final TabbedPmsConfig config;
 	private final PmRenderer renderer;
 	private final PmRenderer.LineCache cache = new PmRenderer.LineCache();
 
@@ -37,7 +37,7 @@ class PmWindowOverlay extends Overlay implements TabSurface
 	private volatile Rectangle windowBounds;
 
 	@Inject
-	PmWindowOverlay(Client client, BetterPmsPlugin plugin, BetterPmsConfig config, PmRenderer renderer)
+	PmWindowOverlay(Client client, TabbedPmsPlugin plugin, TabbedPmsConfig config, PmRenderer renderer)
 	{
 		this.client = client;
 		this.plugin = plugin;
@@ -53,7 +53,7 @@ class PmWindowOverlay extends Overlay implements TabSurface
 	@Override
 	public String getName()
 	{
-		return "Better PMs window";
+		return "Tabbed PMs window";
 	}
 
 	@Override

@@ -1,4 +1,4 @@
-package com.betterpms;
+package com.tabbedpms;
 
 import java.awt.Color;
 import java.awt.Dimension;

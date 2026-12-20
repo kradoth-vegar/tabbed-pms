@@ -1,4 +1,4 @@
-package com.betterpms;
+package com.tabbedpms;
 
 import java.awt.Rectangle;
 import javax.annotation.Nullable;

@@ -1,4 +1,4 @@
-package com.betterpms;
+package com.tabbedpms;
 
 /**
  * Which tab is the first one shown, when there are more tabs than fit in a row.

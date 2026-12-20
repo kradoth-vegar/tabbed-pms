@@ -1,4 +1,4 @@
-package com.betterpms;
+package com.tabbedpms;
 
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
@@ -44,7 +44,7 @@ import net.runelite.client.ui.components.IconTextField;
  * Side panel in the style of a messaging app: a searchable list of conversations, and a view of one
  * conversation. Everything here runs on the Swing EDT.
  */
-class BetterPmsPanel extends PluginPanel
+class TabbedPmsPanel extends PluginPanel
 {
 	private static final Color ONLINE = new Color(60, 200, 90);
 	private static final Color OFFLINE = new Color(120, 120, 120);
@@ -53,7 +53,7 @@ class BetterPmsPanel extends PluginPanel
 	private static final Color THEIR_BUBBLE = ColorScheme.DARKER_GRAY_COLOR;
 	private static final int BUBBLE_WIDTH = 150;
 
-	private final BetterPmsPlugin plugin;
+	private final TabbedPmsPlugin plugin;
 
 	private final JPanel listControls = new JPanel();
 	private final JLabel ownNameLabel = new JLabel(" ");
@@ -86,7 +86,7 @@ class BetterPmsPanel extends PluginPanel
 	private int shownChatSize = -1;
 	private long shownChatLast;
 
-	BetterPmsPanel(BetterPmsPlugin plugin)
+	TabbedPmsPanel(TabbedPmsPlugin plugin)
 	{
 		super(false);
 		this.plugin = plugin;
@@ -106,7 +106,7 @@ class BetterPmsPanel extends PluginPanel
 		GridBagConstraints c = new GridBagConstraints();
 		c.gridx = 0;
 		c.gridy = 0;
-		JLabel title = new JLabel("Better PMs");
+		JLabel title = new JLabel("Tabbed PMs");
 		title.setFont(FontManager.getRunescapeBoldFont().deriveFont(20f));
 		title.setForeground(Color.WHITE);
 		profile.add(title, c);

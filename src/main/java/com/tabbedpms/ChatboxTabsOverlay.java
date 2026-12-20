@@ -1,4 +1,4 @@
-package com.betterpms;
+package com.tabbedpms;
 
 import java.awt.Dimension;
 import java.awt.image.BufferedImage;
@@ -27,8 +27,8 @@ class ChatboxTabsOverlay extends Overlay implements TabSurface
 	private static final String TAB_HINT = ": Press Tab to chat";
 
 	private final Client client;
-	private final BetterPmsPlugin plugin;
-	private final BetterPmsConfig config;
+	private final TabbedPmsPlugin plugin;
+	private final TabbedPmsConfig config;
 	private final PmRenderer renderer;
 	private final PmRenderer.LineCache cache = new PmRenderer.LineCache();
 
@@ -50,7 +50,7 @@ class ChatboxTabsOverlay extends Overlay implements TabSurface
 	private int dragStartScroll;
 
 	@Inject
-	ChatboxTabsOverlay(Client client, BetterPmsPlugin plugin, BetterPmsConfig config, PmRenderer renderer, SpriteManager spriteManager)
+	ChatboxTabsOverlay(Client client, TabbedPmsPlugin plugin, TabbedPmsConfig config, PmRenderer renderer, SpriteManager spriteManager)
 	{
 		this.spriteManager = spriteManager;
 		this.client = client;
@@ -159,7 +159,7 @@ class ChatboxTabsOverlay extends Overlay implements TabSurface
 			messages = new Rectangle(area.x, area.y, area.width - 24, inputBounds.y - area.y);
 		}
 
-		BetterPmsPlugin.ChatLayout native_ = plugin.getChatLayout();
+		TabbedPmsPlugin.ChatLayout native_ = plugin.getChatLayout();
 		int lineHeight = native_ != null ? native_.getLineHeight() : renderer.lineHeight(g);
 		// The game draws chat text one pixel left of and below its line widget's box
 		int leftPad = native_ != null ? native_.getLeftPad() - 1 : 7;

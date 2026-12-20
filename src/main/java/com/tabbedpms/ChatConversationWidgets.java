@@ -1,4 +1,4 @@
-package com.betterpms;
+package com.tabbedpms;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -55,7 +55,7 @@ class ChatConversationWidgets
 	 *
 	 * @return false if the layout isn't known yet or the chatbox isn't there
 	 */
-	boolean update(Conversation conversation, List<PmMessage> allMessages, int allVersion, BetterPmsPlugin.ChatLayout layout,
+	boolean update(Conversation conversation, List<PmMessage> allMessages, int allVersion, TabbedPmsPlugin.ChatLayout layout,
 		int scroll, boolean transparent, boolean replaceInput)
 	{
 		Widget scrollArea = client.getWidget(InterfaceID.Chatbox.SCROLLAREA);

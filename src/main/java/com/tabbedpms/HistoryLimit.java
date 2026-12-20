@@ -1,4 +1,4 @@
-package com.betterpms;
+package com.tabbedpms;
 
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;

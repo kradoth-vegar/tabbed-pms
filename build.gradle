@@ -14,7 +14,7 @@ repositories {
 }
 
 def runeLiteVersion = 'latest.release'
-def pluginMainClass = 'com.betterpms.BetterPmsPluginTest'
+def pluginMainClass = 'com.tabbedpms.TabbedPmsPluginTest'
 
 dependencies {
 	compileOnly group: 'net.runelite', name:'client', version: runeLiteVersion
@@ -27,7 +27,7 @@ dependencies {
 	testImplementation group: 'net.runelite', name:'jshell', version: runeLiteVersion
 }
 
-group = 'com.betterpms'
+group = 'com.tabbedpms'
 version = '1.0'
 
 tasks.withType(JavaCompile).configureEach {

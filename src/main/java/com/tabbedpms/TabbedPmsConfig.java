@@ -1,4 +1,4 @@
-package com.betterpms;
+package com.tabbedpms;
 
 import java.awt.Color;
 import net.runelite.client.config.Alpha;
@@ -8,10 +8,10 @@ import net.runelite.client.config.ConfigItem;
 import net.runelite.client.config.ConfigSection;
 import net.runelite.client.config.Keybind;
 
-@ConfigGroup(BetterPmsConfig.GROUP)
-public interface BetterPmsConfig extends Config
+@ConfigGroup(TabbedPmsConfig.GROUP)
+public interface TabbedPmsConfig extends Config
 {
-	String GROUP = "betterpms";
+	String GROUP = "tabbedpms";
 
 	@ConfigSection(
 		name = "Hover info",
@@ -114,7 +114,7 @@ public interface BetterPmsConfig extends Config
 	@ConfigItem(
 		keyName = "showSidePanel",
 		name = "Side panel",
-		description = "Show the Better PMs side panel with all your conversations",
+		description = "Show the Tabbed PMs side panel with all your conversations",
 		position = 9
 	)
 	default boolean showSidePanel()

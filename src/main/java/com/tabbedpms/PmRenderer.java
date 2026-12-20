@@ -1,4 +1,4 @@
-package com.betterpms;
+package com.tabbedpms;
 
 import java.awt.Color;
 import java.awt.Font;
@@ -59,12 +59,12 @@ class PmRenderer
 	};
 
 	private final Client client;
-	private final BetterPmsConfig config;
+	private final TabbedPmsConfig config;
 	private final SpriteManager spriteManager;
 	private final SimpleDateFormat timeFormat = new SimpleDateFormat("HH:mm");
 
 	@Inject
-	PmRenderer(Client client, BetterPmsConfig config, SpriteManager spriteManager)
+	PmRenderer(Client client, TabbedPmsConfig config, SpriteManager spriteManager)
 	{
 		this.client = client;
 		this.config = config;

@@ -1,4 +1,4 @@
-package com.betterpms;
+package com.tabbedpms;
 
 import com.google.gson.Gson;
 import com.google.inject.Provides;
@@ -62,12 +62,12 @@ import net.runelite.client.util.Text;
 
 @Slf4j
 @PluginDescriptor(
-	name = "Better PMs",
-	internalName = "better-pms",
+	name = "Tabbed PMs",
+	internalName = "tabbed-pms",
 	description = "WoW-style private message tabs, one per person, above the chatbox or in their own window",
 	tags = {"pm", "private", "message", "chat", "tabs", "whisper"}
 )
-public class BetterPmsPlugin extends Plugin implements KeyListener
+public class TabbedPmsPlugin extends Plugin implements KeyListener
 {
 	private static final int SCROLL_STEP = 3;
 	private static final String PRESS_ENTER = "Press Enter to Chat";
@@ -89,7 +89,7 @@ public class BetterPmsPlugin extends Plugin implements KeyListener
 	private ClientThread clientThread;
 
 	@Inject
-	private BetterPmsConfig config;
+	private TabbedPmsConfig config;
 
 	@Inject
 	private OverlayManager overlayManager;
@@ -148,7 +148,7 @@ public class BetterPmsPlugin extends Plugin implements KeyListener
 	private volatile boolean windowMinimized;
 
 	// Side panel
-	private BetterPmsPanel panel;
+	private TabbedPmsPanel panel;
 	private NavigationButton navButton;
 	private volatile boolean panelVisible;
 	/** Key of the conversation open in the side panel, or null for the list. */
@@ -282,9 +282,9 @@ public class BetterPmsPlugin extends Plugin implements KeyListener
 	};
 
 	@Provides
-	BetterPmsConfig provideConfig(ConfigManager configManager)
+	TabbedPmsConfig provideConfig(ConfigManager configManager)
 	{
-		return configManager.getConfig(BetterPmsConfig.class);
+		return configManager.getConfig(TabbedPmsConfig.class);
 	}
 
 	@Override
@@ -304,13 +304,13 @@ public class BetterPmsPlugin extends Plugin implements KeyListener
 		}
 		catch (IOException e)
 		{
-			log.warn("Unable to open the Better PMs data folder; history will not be saved", e);
+			log.warn("Unable to open the Tabbed PMs data folder; history will not be saved", e);
 			historyStore = null;
 		}
 
-		panel = new BetterPmsPanel(this);
+		panel = new TabbedPmsPanel(this);
 		navButton = NavigationButton.builder()
-			.tooltip("Better PMs")
+			.tooltip("Tabbed PMs")
 			.icon(navIcon())
 			.priority(7)
 			.panel(panel)
@@ -529,7 +529,7 @@ public class BetterPmsPlugin extends Plugin implements KeyListener
 	@Subscribe
 	public void onConfigChanged(ConfigChanged event)
 	{
-		if (BetterPmsConfig.GROUP.equals(event.getGroup()) && "showInNormalChat".equals(event.getKey()))
+		if (TabbedPmsConfig.GROUP.equals(event.getGroup()) && "showInNormalChat".equals(event.getKey()))
 		{
 			clientThread.invoke(client::refreshChat);
 		}
