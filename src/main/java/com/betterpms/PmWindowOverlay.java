@@ -1,0 +1,145 @@
+package com.betterpms;
+
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Graphics2D;
+import java.awt.Point;
+import java.awt.Rectangle;
+import java.util.Collections;
+import java.util.List;
+import javax.inject.Inject;
+import net.runelite.api.Client;
+import net.runelite.client.ui.overlay.Overlay;
+import net.runelite.client.ui.overlay.OverlayLayer;
+import net.runelite.client.ui.overlay.OverlayPosition;
+
+/**
+ * The separate PM window: an "All" tab plus one tab per player. Move it with Alt + drag,
+ * and resize it by Alt + dragging its edges.
+ */
+class PmWindowOverlay extends Overlay implements TabSurface
+{
+	private static final Dimension DEFAULT_SIZE = new Dimension(380, 160);
+	private static final int MIN_WIDTH = 160;
+	private static final int MIN_HEIGHT = 70;
+	private static final int PAD = 3;
+	private static final Color BORDER = new Color(15, 12, 9);
+
+	private final Client client;
+	private final BetterPmsPlugin plugin;
+	private final BetterPmsConfig config;
+	private final PmRenderer renderer;
+	private final PmRenderer.LineCache cache = new PmRenderer.LineCache();
+
+	private volatile List<TabHit> tabHits = Collections.emptyList();
+	private final TabPager pager = new TabPager();
+	private volatile Rectangle historyBounds;
+	private volatile Rectangle windowBounds;
+
+	@Inject
+	PmWindowOverlay(Client client, BetterPmsPlugin plugin, BetterPmsConfig config, PmRenderer renderer)
+	{
+		this.client = client;
+		this.plugin = plugin;
+		this.config = config;
+		this.renderer = renderer;
+		setPosition(OverlayPosition.BOTTOM_LEFT);
+		setLayer(OverlayLayer.ABOVE_WIDGETS);
+		setPriority(PRIORITY_HIGH);
+		setMovable(true);
+		setResizable(true);
+	}
+
+	@Override
+	public String getName()
+	{
+		return "Better PMs window";
+	}
+
+	@Override
+	public List<TabHit> getTabHits()
+	{
+		return tabHits;
+	}
+
+	@Override
+	public void scrollTabs(int delta)
+	{
+		pager.first = Math.max(0, pager.first + delta);
+	}
+
+	@Override
+	public boolean isOverHistory(Point p)
+	{
+		Rectangle h = historyBounds;
+		return h != null && h.contains(p);
+	}
+
+	@Override
+	public boolean isOverUs(Point p)
+	{
+		Rectangle w = windowBounds;
+		return w != null && w.contains(p);
+	}
+
+	@Override
+	public Dimension render(Graphics2D g)
+	{
+		if (!config.separateWindow())
+		{
+			tabHits = Collections.emptyList();
+			historyBounds = null;
+			windowBounds = null;
+			return null;
+		}
+
+		Dimension preferred = getPreferredSize();
+		Dimension size = preferred != null
+			? new Dimension(Math.max(MIN_WIDTH, preferred.width), Math.max(MIN_HEIGHT, preferred.height))
+			: DEFAULT_SIZE;
+
+		int tabHeight = renderer.tabHeight();
+		boolean minimized = plugin.isWindowMinimized();
+		if (minimized)
+		{
+			size = new Dimension(size.width, tabHeight + PAD * 2);
+		}
+
+		// Graphics are already translated to the overlay's position; hit boxes need canvas coordinates
+		Point offset = getBounds().getLocation();
+		net.runelite.api.Point m = client.getMouseCanvasPosition();
+		Point mouse = new Point(m.getX() - offset.x, m.getY() - offset.y);
+
+		if (!minimized)
+		{
+			g.setColor(config.windowBackground());
+			g.fillRect(0, 0, size.width, size.height);
+			g.setColor(BORDER);
+			g.drawRect(0, 0, size.width - 1, size.height - 1);
+		}
+
+		Conversation active = plugin.getActive();
+		tabHits = renderer.drawTabs(g, plugin.getOpenTabs(), active, true,
+			PAD, PAD, size.width - PAD * 2, tabHeight, mouse, offset, pager);
+		plugin.showNoteTooltip(tabHits);
+
+		windowBounds = new Rectangle(offset.x, offset.y, size.width, size.height);
+		if (minimized)
+		{
+			historyBounds = null;
+			return size;
+		}
+
+		Rectangle area = new Rectangle(PAD, PAD + tabHeight + 2, size.width - PAD * 2, size.height - tabHeight - PAD * 2 - 2);
+		List<List<PmRenderer.Run>> lines = renderer.lines(cache, active, plugin.getAllMessages(), plugin.getAllVersion(), area.width - 12, true);
+		String hint = active == null
+			? "No private messages yet."
+			: "No messages with " + active.getDisplayName() + " yet. Press Tab to send one.";
+		int maxScroll = renderer.drawMessages(g, area, lines, plugin.getScrollOffset(), hint);
+		plugin.clampScroll(maxScroll);
+
+		historyBounds = new Rectangle(area.x + offset.x, area.y + offset.y, area.width, area.height);
+		windowBounds = new Rectangle(offset.x, offset.y, size.width, size.height);
+		return size;
+	}
+}

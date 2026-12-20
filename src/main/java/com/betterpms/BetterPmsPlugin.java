@@ -1,0 +1,1984 @@
+package com.betterpms;
+
+import com.google.gson.Gson;
+import com.google.inject.Provides;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.util.Comparator;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.awt.Color;
+import java.awt.Point;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseEvent;
+import java.awt.event.MouseWheelEvent;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import javax.inject.Inject;
+import javax.swing.SwingUtilities;
+import lombok.Getter;
+import lombok.extern.slf4j.Slf4j;
+import net.runelite.api.ChatMessageType;
+import net.runelite.api.Client;
+import net.runelite.api.Friend;
+import net.runelite.api.FriendContainer;
+import net.runelite.api.GameState;
+import net.runelite.api.MenuAction;
+import net.runelite.api.MenuEntry;
+import net.runelite.api.events.MenuOpened;
+import net.runelite.client.game.WorldService;
+import net.runelite.client.util.WorldUtil;
+import net.runelite.http.api.worlds.World;
+import net.runelite.http.api.worlds.WorldResult;
+import net.runelite.http.api.worlds.WorldType;
+import net.runelite.api.ScriptID;
+import net.runelite.api.events.BeforeRender;
+import net.runelite.api.events.ChatMessage;
+import net.runelite.api.events.ClientTick;
+import net.runelite.api.events.GameStateChanged;
+import net.runelite.api.events.GameTick;
+import net.runelite.api.events.MenuOptionClicked;
+import net.runelite.api.events.ScriptCallbackEvent;
+import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.VarClientID;
+import net.runelite.api.widgets.Widget;
+import net.runelite.client.callback.ClientThread;
+import net.runelite.client.config.ConfigManager;
+import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.input.KeyListener;
+import net.runelite.client.input.KeyManager;
+import net.runelite.client.input.MouseAdapter;
+import net.runelite.client.input.MouseManager;
+import net.runelite.client.input.MouseWheelListener;
+import net.runelite.client.plugins.Plugin;
+import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.ui.ClientToolbar;
+import net.runelite.client.ui.NavigationButton;
+import net.runelite.client.ui.overlay.OverlayManager;
+import net.runelite.client.util.Text;
+
+@Slf4j
+@PluginDescriptor(
+	name = "Better PMs",
+	internalName = "betterpms",
+	description = "WoW-style private message tabs, one per person, above the chatbox or in their own window",
+	tags = {"pm", "private", "message", "chat", "tabs", "whisper"}
+)
+public class BetterPmsPlugin extends Plugin implements KeyListener
+{
+	private static final int SCROLL_STEP = 3;
+	private static final String PRESS_ENTER = "Press Enter to Chat";
+
+	private static final int[] CHAT_FILTER_BUTTONS = {
+		InterfaceID.Chatbox.CHAT_ALL,
+		InterfaceID.Chatbox.CHAT_GAME,
+		InterfaceID.Chatbox.CHAT_PUBLIC,
+		InterfaceID.Chatbox.CHAT_PRIVATE,
+		InterfaceID.Chatbox.CHAT_FRIENDSCHAT,
+		InterfaceID.Chatbox.CHAT_CLAN,
+		InterfaceID.Chatbox.CHAT_TRADE,
+	};
+
+	@Inject
+	private Client client;
+
+	@Inject
+	private ClientThread clientThread;
+
+	@Inject
+	private BetterPmsConfig config;
+
+	@Inject
+	private OverlayManager overlayManager;
+
+	@Inject
+	private ChatboxTabsOverlay chatboxOverlay;
+
+	@Inject
+	private PmWindowOverlay windowOverlay;
+
+	@Inject
+	private PmRenderer renderer;
+
+	@Inject
+	@Getter
+	private ChatConversationWidgets chatWidgets;
+
+	/** The open conversation is drawn by the game itself (as text widgets) this frame. */
+	@Getter
+	private boolean conversationDrawnByGame;
+
+	@Inject
+	private ClientToolbar clientToolbar;
+
+	@Inject
+	private Gson gson;
+
+	@Inject
+	private ScheduledExecutorService executor;
+
+	@Inject
+	private WorldService worldService;
+
+	@Inject
+	private ConfigManager configManager;
+
+	@Inject
+	private net.runelite.client.ui.overlay.tooltip.TooltipManager tooltipManager;
+
+	@Inject
+	private KeyManager keyManager;
+
+	@Inject
+	private MouseManager mouseManager;
+
+	/** All conversations this session, keyed by standardized name. Closing a tab keeps its history. */
+	private final Map<String, Conversation> conversations = new HashMap<>();
+	/** Tabs currently shown, in the order they were opened. */
+	private final List<Conversation> openTabs = new ArrayList<>();
+	/** Every PM with everyone, for the All tab of the PM window. Only touched on the client thread. */
+	private final Deque<PmMessage> allMessages = new ArrayDeque<>();
+	@Getter
+	private int allVersion;
+
+	private Conversation active;
+	private int scrollOffset;
+	/** The separate PM window is collapsed to just its tabs. */
+	@Getter
+	private volatile boolean windowMinimized;
+
+	// Side panel
+	private BetterPmsPanel panel;
+	private NavigationButton navButton;
+	private volatile boolean panelVisible;
+	/** Key of the conversation open in the side panel, or null for the list. */
+	private volatile String panelSelectedKey;
+	/** The player Tab replies to after picking a conversation in the panel. */
+	private volatile String panelReplyName;
+	private volatile long panelSelectedAt;
+	private volatile long activeSelectedAt;
+	private volatile boolean panelDirty = true;
+	private int ticksSinceFriendRefresh;
+
+	// History on disk
+	private HistoryStore historyStore;
+	private long loadedAccount = -1;
+	private ScheduledFuture<?> saveFuture;
+
+	/** Newest messages per conversation kept in memory; older ones stay on disk until asked for. */
+	static final int MEMORY_MESSAGES = 500;
+
+	/** Whether a chatbox input dialog (PM box, amount box, ...) is open. Updated every client tick. */
+	private volatile boolean inputDialogOpen;
+	/** Set when we swallow a Tab press, so the matching typed/released events are swallowed too. */
+	private boolean swallowTab;
+
+	// Chatbox takeover state (client thread)
+	@Getter
+	private boolean conversationInChatbox;
+	@Getter
+	private boolean inputReplaced;
+	@Getter
+	private Color inputNameColor = Color.BLACK;
+	@Getter
+	private Color inputHintColor = Color.BLUE;
+	@Getter
+	private boolean inputShadowed;
+	private final Set<Integer> hiddenByUs = new HashSet<>();
+
+	/**
+	 * How the game lays out its chat lines, measured while they are visible so our conversation view can
+	 * copy it exactly. All values are relative to the chat scroll area.
+	 */
+	@lombok.Value
+	static class ChatLayout
+	{
+		int leftPad;
+		int width;
+		int lineHeight;
+		int bottomGap;
+		// How the game draws its chat lines, copied so ours look exactly the same
+		int fontId;
+		int xTextAlignment;
+		int yTextAlignment;
+		boolean shadowed;
+	}
+
+	@Getter
+	private volatile ChatLayout chatLayout;
+
+	// World hopping, done the same way as RuneLite's World Hopper (client thread)
+	private static final int HOP_MAX_ATTEMPTS = 3;
+	private net.runelite.api.World hopTarget;
+	private int hopAttempts;
+	/** widget id -> {naturalX, naturalY, parentWidth, parentHeight, height, appliedShift} */
+	private final Map<Integer, int[]> shifted = new HashMap<>();
+
+	private final MouseAdapter mouseListener = new MouseAdapter()
+	{
+		@Override
+		public MouseEvent mousePressed(MouseEvent e)
+		{
+			return handleMousePress(e);
+		}
+
+		@Override
+		public MouseEvent mouseReleased(MouseEvent e)
+		{
+			if (chatboxOverlay.scrollbarRelease())
+			{
+				e.consume();
+				return e;
+			}
+			return consumeIfOverUs(e);
+		}
+
+		@Override
+		public MouseEvent mouseDragged(MouseEvent e)
+		{
+			if (chatboxOverlay.scrollbarDrag(e.getPoint()))
+			{
+				e.consume();
+			}
+			return e;
+		}
+
+		@Override
+		public MouseEvent mouseClicked(MouseEvent e)
+		{
+			return consumeIfOverUs(e);
+		}
+	};
+
+	private final MouseWheelListener wheelListener = this::handleWheel;
+
+	private volatile boolean notesKeyHeld;
+	private volatile boolean namesKeyHeld;
+
+	private final net.runelite.client.util.HotkeyListener notesKey = new net.runelite.client.util.HotkeyListener(() -> config.notesHotkey())
+	{
+		@Override
+		public void hotkeyPressed()
+		{
+			notesKeyHeld = true;
+		}
+
+		@Override
+		public void hotkeyReleased()
+		{
+			notesKeyHeld = false;
+		}
+	};
+
+	private final net.runelite.client.util.HotkeyListener namesKey = new net.runelite.client.util.HotkeyListener(() -> config.namesHotkey())
+	{
+		@Override
+		public void hotkeyPressed()
+		{
+			namesKeyHeld = true;
+		}
+
+		@Override
+		public void hotkeyReleased()
+		{
+			namesKeyHeld = false;
+		}
+	};
+
+	@Provides
+	BetterPmsConfig provideConfig(ConfigManager configManager)
+	{
+		return configManager.getConfig(BetterPmsConfig.class);
+	}
+
+	@Override
+	protected void startUp()
+	{
+		overlayManager.add(chatboxOverlay);
+		overlayManager.add(windowOverlay);
+		keyManager.registerKeyListener(this);
+		keyManager.registerKeyListener(notesKey);
+		keyManager.registerKeyListener(namesKey);
+		mouseManager.registerMouseListener(mouseListener);
+		mouseManager.registerMouseWheelListener(wheelListener);
+
+		try
+		{
+			historyStore = new HistoryStore(gson, getPluginDirectory());
+		}
+		catch (IOException e)
+		{
+			log.warn("Unable to open the Better PMs data folder; history will not be saved", e);
+			historyStore = null;
+		}
+
+		panel = new BetterPmsPanel(this);
+		navButton = NavigationButton.builder()
+			.tooltip("Better PMs")
+			.icon(navIcon())
+			.priority(7)
+			.panel(panel)
+			.build();
+		if (config.showSidePanel())
+		{
+			clientToolbar.addNavigation(navButton);
+		}
+
+		clientThread.invoke(() ->
+		{
+			client.refreshChat();
+			if (client.getGameState() == GameState.LOGGED_IN)
+			{
+				loadHistory(client.getAccountHash());
+			}
+			panelDirty = true;
+		});
+	}
+
+	@Override
+	protected void shutDown()
+	{
+		overlayManager.remove(chatboxOverlay);
+		overlayManager.remove(windowOverlay);
+		keyManager.unregisterKeyListener(this);
+		keyManager.unregisterKeyListener(notesKey);
+		keyManager.unregisterKeyListener(namesKey);
+		mouseManager.unregisterMouseListener(mouseListener);
+		mouseManager.unregisterMouseWheelListener(wheelListener);
+		clientToolbar.removeNavigation(navButton);
+		if (saveFuture != null)
+		{
+			saveFuture.cancel(false);
+			saveFuture = null;
+		}
+
+		clientThread.invoke(() ->
+		{
+			saveNow();
+			restoreWidgets();
+			resetState();
+			loadedAccount = -1;
+			client.refreshChat();
+		});
+	}
+
+	/** Client thread. */
+	private void resetState()
+	{
+		synchronized (this)
+		{
+			conversations.clear();
+			openTabs.clear();
+			active = null;
+			scrollOffset = 0;
+		}
+		allMessages.clear();
+		allVersion++;
+		panelSelectedKey = null;
+		panelDirty = true;
+		// Another account may use another chatbox style; measure again
+		chatLayout = null;
+	}
+
+	// ------------------------------------------------------------------ events
+
+	@Subscribe
+	public void onChatMessage(ChatMessage event)
+	{
+		if (event.getType() == ChatMessageType.GAMEMESSAGE
+			&& "Please finish what you're doing before using the World Switcher.".equals(event.getMessage()))
+		{
+			hopTarget = null;
+		}
+
+		final boolean outgoing;
+		switch (event.getType())
+		{
+			case PRIVATECHAT:
+			case MODPRIVATECHAT:
+				outgoing = false;
+				break;
+			case PRIVATECHATOUT:
+				outgoing = true;
+				break;
+			default:
+				return;
+		}
+
+		String name = cleanName(event.getName());
+		if (name.isEmpty())
+		{
+			return;
+		}
+
+		long timestamp = event.getTimestamp() > 0 ? event.getTimestamp() * 1000L : System.currentTimeMillis();
+		PmMessage message = new PmMessage(timestamp, outgoing, name, cleanMessage(event.getMessage()));
+
+		allMessages.addLast(message);
+		while (allMessages.size() > MEMORY_MESSAGES)
+		{
+			allMessages.removeFirst();
+		}
+		allVersion++;
+
+		boolean isNew;
+		synchronized (this)
+		{
+			isNew = !conversations.containsKey(Text.standardize(name));
+		}
+		addMessage(name, message);
+		panelDirty = true;
+		persist(name, message);
+		if (isNew)
+		{
+			scheduleSave();
+		}
+	}
+
+	@Subscribe
+	public void onMenuOptionClicked(MenuOptionClicked event)
+	{
+		String option = Text.removeTags(event.getMenuOption());
+		if ("Message".equalsIgnoreCase(option))
+		{
+			// "Message" on the friends list etc.: the game opens its PM box. The tab only opens once a
+			// message has actually been sent (the game never sends an empty one).
+			return;
+		}
+
+		// Clicking one of the native chat filter buttons takes you back to the normal chat
+		int button = -1;
+		for (int i = 0; i < CHAT_FILTER_BUTTONS.length; i++)
+		{
+			if (CHAT_FILTER_BUTTONS[i] == event.getParam1())
+			{
+				button = i;
+			}
+		}
+		if (button < 0 || config.separateWindow())
+		{
+			return;
+		}
+
+		boolean leftClickAction = isDefaultAction(CHAT_FILTER_BUTTONS[button], event.getMenuOption());
+		if (conversationInChatbox && leftClickAction && client.getVarcIntValue(VarClientID.CHAT_VIEW) == chatViewFor(button))
+		{
+			// This tab is already the one under the conversation. Clicking it again would collapse the
+			// chatbox; instead just close the conversation and show the tab.
+			event.consume();
+		}
+		else if (leftClickAction)
+		{
+			// Learn which CHAT_VIEW value this button sets, in case the game's numbering differs
+			learnChatViewFor = button;
+			learnChatViewTicks = 5;
+		}
+
+		synchronized (this)
+		{
+			active = null;
+		}
+	}
+
+	/** Best guess of the CHAT_VIEW value per filter button, corrected by watching clicks. */
+	private final int[] chatViews = {0, 1, 2, 3, 4, 5, 6};
+	private int learnChatViewFor = -1;
+	private int learnChatViewTicks;
+
+	private int chatViewFor(int button)
+	{
+		return chatViews[button];
+	}
+
+	private boolean isDefaultAction(int widgetId, String option)
+	{
+		Widget w = client.getWidget(widgetId);
+		String[] actions = w != null ? w.getActions() : null;
+		if (actions == null)
+		{
+			return false;
+		}
+		String clicked = Text.removeTags(option);
+		for (String action : actions)
+		{
+			if (action != null && !action.isEmpty())
+			{
+				// The first action is the left-click one
+				return action.equalsIgnoreCase(clicked);
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Hides private messages from the normal chat when the user only wants them in tabs.
+	 */
+	@Subscribe
+	public void onScriptCallbackEvent(ScriptCallbackEvent event)
+	{
+		if (!"chatFilterCheck".equals(event.getEventName()) || config.showInNormalChat())
+		{
+			return;
+		}
+
+		int[] intStack = client.getIntStack();
+		int intStackSize = client.getIntStackSize();
+		ChatMessageType type = ChatMessageType.of(intStack[intStackSize - 2]);
+		switch (type)
+		{
+			case PRIVATECHAT:
+			case PRIVATECHATOUT:
+			case MODPRIVATECHAT:
+				intStack[intStackSize - 3] = 0;
+				break;
+			default:
+				break;
+		}
+	}
+
+	@Subscribe
+	public void onConfigChanged(ConfigChanged event)
+	{
+		if (BetterPmsConfig.GROUP.equals(event.getGroup()) && "showInNormalChat".equals(event.getKey()))
+		{
+			clientThread.invoke(client::refreshChat);
+		}
+	}
+
+	@Subscribe
+	public void onClientTick(ClientTick tick)
+	{
+		Widget mesLayer = client.getWidget(InterfaceID.Chatbox.MES_LAYER);
+		inputDialogOpen = mesLayer != null && !mesLayer.isHidden();
+
+		// Give the game a few frames to apply the click before reading the result
+		if (learnChatViewFor >= 0 && --learnChatViewTicks <= 0)
+		{
+			int view = client.getVarcIntValue(VarClientID.CHAT_VIEW);
+			Widget chatArea = client.getWidget(InterfaceID.Chatbox.CHATAREA);
+			// Only learn from clicks that showed the tab, not ones that collapsed the chatbox
+			if (chatArea != null && !chatArea.isHidden() && view >= 0 && view < 100)
+			{
+				chatViews[learnChatViewFor] = view;
+			}
+			learnChatViewFor = -1;
+		}
+
+		if (panelDirty && panel != null)
+		{
+			panelDirty = false;
+			PanelState state = buildPanelState();
+			SwingUtilities.invokeLater(() -> panel.update(state));
+		}
+	}
+
+	@Subscribe
+	public void onGameTick(GameTick tick)
+	{
+		tickHop();
+
+		// Friends' worlds change without an event we can rely on, so refresh now and then
+		if (++ticksSinceFriendRefresh >= 5)
+		{
+			ticksSinceFriendRefresh = 0;
+			trackNameChanges();
+			panelDirty = true;
+		}
+	}
+
+	@Subscribe
+	public void onGameStateChanged(GameStateChanged event)
+	{
+		switch (event.getGameState())
+		{
+			case LOGGED_IN:
+				long account = client.getAccountHash();
+				if (account != -1 && account != loadedAccount)
+				{
+					saveNow();
+					resetState();
+					loadHistory(account);
+				}
+				panelDirty = true;
+				break;
+			case LOGIN_SCREEN:
+				saveNow();
+				panelDirty = true;
+				break;
+			default:
+				break;
+		}
+	}
+
+	// ------------------------------------------------------------------ Shift + hover: friend notes
+
+	/**
+	 * Shows the player's note from RuneLite's Friend Notes plugin while Shift is held over a tab.
+	 * Called from the overlays' render (client thread), with hit boxes in canvas coordinates.
+	 */
+	void showNoteTooltip(List<TabHit> hits)
+	{
+		boolean notes = notesKeyHeld;
+		boolean names = namesKeyHeld;
+		if (!notes && !names)
+		{
+			return;
+		}
+		net.runelite.api.Point m = client.getMouseCanvasPosition();
+		Point mouse = new Point(m.getX(), m.getY());
+		for (TabHit hit : hits)
+		{
+			Conversation c = hit.getConversation();
+			if (c == null || !hit.getTab().contains(mouse))
+			{
+				continue;
+			}
+
+			String name = c.getDisplayName();
+			Color textColor = config.tooltipTextColor();
+			Color dim = new Color(textColor.getRed(), textColor.getGreen(), textColor.getBlue(), 150);
+			List<String[]> rows = new ArrayList<>(); // {text, "t" text | "d" dim | "on" online | "off" offline}
+
+			FriendContainer friends = client.getFriendContainer();
+			Friend friend = friends != null ? friends.findByName(name) : null;
+			if (friend != null)
+			{
+				rows.add(friend.getWorld() > 0 ? new String[]{"World " + friend.getWorld(), "on"} : new String[]{"Offline", "off"});
+				c.addPreviousName(cleanName(friend.getPrevName()));
+			}
+
+			if (notes)
+			{
+				String note = configManager.getConfiguration("friendNotes", "note_" + Text.toJagexName(name));
+				if (note != null && !note.trim().isEmpty())
+				{
+					rows.add(new String[]{escapeTags(note.trim()), "t"});
+				}
+				else
+				{
+					rows.add(new String[]{"No note (add one with the Friend Notes plugin)", "d"});
+				}
+			}
+
+			if (names)
+			{
+				List<String> previous = c.getPreviousNames();
+				if (previous.isEmpty())
+				{
+					rows.add(new String[]{"No previous names known", "d"});
+				}
+				else
+				{
+					rows.add(new String[]{"Previous names:", "d"});
+					for (int i = previous.size() - 1; i >= 0; i--)
+					{
+						rows.add(new String[]{escapeTags(previous.get(i)), "t"});
+					}
+				}
+			}
+
+			// Reuse one panel: it sizes its background from the previous frame's layout
+			net.runelite.client.ui.overlay.components.PanelComponent box = tooltipPanel;
+			box.getChildren().clear();
+			box.setBackgroundColor(config.tooltipBackground());
+			java.awt.FontMetrics fm = tooltipMetrics();
+			int width = fm.stringWidth(name);
+			for (String[] row : rows)
+			{
+				width = Math.max(width, fm.stringWidth(row[0]));
+			}
+			box.setPreferredSize(new java.awt.Dimension(Math.max(80, Math.min(260, width + 12)), 0));
+			box.getChildren().add(net.runelite.client.ui.overlay.components.TitleComponent.builder()
+				.text(name)
+				.color(config.tooltipNameColor())
+				.build());
+			for (String[] row : rows)
+			{
+				Color color;
+				switch (row[1])
+				{
+					case "on":
+						color = new Color(60, 200, 90);
+						break;
+					case "off":
+						color = new Color(160, 160, 160);
+						break;
+					case "d":
+						color = dim;
+						break;
+					default:
+						color = textColor;
+				}
+				box.getChildren().add(net.runelite.client.ui.overlay.components.LineComponent.builder()
+					.left(row[0])
+					.leftColor(color)
+					.build());
+			}
+			tooltipManager.add(new net.runelite.client.ui.overlay.tooltip.Tooltip(new TooltipBox(box, config.tooltipBackground())));
+			return;
+		}
+	}
+
+	private final net.runelite.client.ui.overlay.components.PanelComponent tooltipPanel = new net.runelite.client.ui.overlay.components.PanelComponent();
+
+	private static java.awt.FontMetrics tooltipMetrics()
+	{
+		BufferedImage img = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+		java.awt.Graphics2D g = img.createGraphics();
+		try
+		{
+			return g.getFontMetrics(net.runelite.client.ui.FontManager.getRunescapeFont());
+		}
+		finally
+		{
+			g.dispose();
+		}
+	}
+
+	private static String escapeTags(String s)
+	{
+		// Tooltips only understand colour tags, so just drop anything that looks like a tag
+		return Text.removeTags(s);
+	}
+
+	/**
+	 * Records friends' previous names, and when a friend has changed name, moves the conversation
+	 * under the old name into the one under the new name. Client thread.
+	 */
+	private void trackNameChanges()
+	{
+		FriendContainer friends = client.getFriendContainer();
+		if (friends == null)
+		{
+			return;
+		}
+
+		boolean changed = false;
+		for (Friend friend : friends.getMembers())
+		{
+			if (friend == null || friend.getName() == null)
+			{
+				continue;
+			}
+			String name = cleanName(friend.getName());
+			String prev = cleanName(friend.getPrevName());
+			if (prev.isEmpty() || name.isEmpty())
+			{
+				continue;
+			}
+
+			String key = Text.standardize(name);
+			String oldKey = Text.standardize(prev);
+			if (key.equals(oldKey))
+			{
+				continue;
+			}
+
+			synchronized (this)
+			{
+				Conversation current = conversations.get(key);
+				Conversation old = conversations.get(oldKey);
+				if (old != null && old != current)
+				{
+					// Same player, new name: keep one conversation under the new name
+					if (current == null)
+					{
+						conversations.remove(oldKey);
+						conversations.put(key, old);
+						old.setDisplayName(name);
+						current = old;
+					}
+					else
+					{
+						current.prependAll(old.getMessages(), MEMORY_MESSAGES);
+						current.setStoredCount(current.getStoredCount() + old.getStoredCount());
+						for (String n : old.getPreviousNames())
+						{
+							current.addPreviousName(n);
+						}
+						current.setUnread(current.getUnread() + old.getUnread());
+						int idx = openTabs.indexOf(old);
+						if (idx >= 0)
+						{
+							openTabs.remove(old);
+							if (!openTabs.contains(current))
+							{
+								openTabs.add(Math.min(idx, openTabs.size()), current);
+							}
+						}
+						if (active == old)
+						{
+							active = current;
+						}
+						conversations.remove(oldKey);
+					}
+					changed = true;
+					if (historyStore != null && config.saveHistory() && loadedAccount != -1)
+					{
+						long account = loadedAccount;
+						executor.execute(() -> historyStore.mergeInto(account, oldKey, key));
+					}
+				}
+				if (current != null && !current.getPreviousNames().contains(prev))
+				{
+					current.addPreviousName(prev);
+					changed = true;
+				}
+			}
+		}
+		if (changed)
+		{
+			rebuildAllMessages();
+			panelDirty = true;
+			scheduleSave();
+		}
+	}
+
+	// ------------------------------------------------------------------ tab right-click menu & world hop
+
+	private TabHit tabAt(Point p)
+	{
+		for (TabSurface surface : surfaces())
+		{
+			for (TabHit hit : surface.getTabHits())
+			{
+				if (hit.getTab().contains(p))
+				{
+					return hit;
+				}
+			}
+		}
+		return null;
+	}
+
+	@Subscribe
+	public void onMenuOpened(MenuOpened event)
+	{
+		net.runelite.api.Point m = client.getMouseCanvasPosition();
+		TabHit hit = tabAt(new Point(m.getX(), m.getY()));
+		if (hit == null || hit.getConversation() == null || hit.getArrow() != 0)
+		{
+			return;
+		}
+
+		Conversation c = hit.getConversation();
+		String name = c.getDisplayName();
+		String target = "<col=ff9040>" + name + "</col>";
+
+		// Only our options over a tab, plus the game's Cancel
+		List<MenuEntry> entries = new ArrayList<>();
+		for (MenuEntry entry : client.getMenuEntries())
+		{
+			if (entry.getType() == MenuAction.CANCEL)
+			{
+				entries.add(entry);
+			}
+		}
+		client.setMenuEntries(entries.toArray(new MenuEntry[0]));
+
+		// Entries are added bottom-up: the last one created ends up on top
+		client.createMenuEntry(-1)
+			.setOption("Close")
+			.setTarget(target)
+			.setType(MenuAction.RUNELITE)
+			.onClick(e -> closeTab(c));
+
+		int world = hopWorldFor(name);
+		if (world > 0)
+		{
+			client.createMenuEntry(-1)
+				.setOption("Hop to World " + world)
+				.setTarget(target)
+				.setType(MenuAction.RUNELITE)
+				.onClick(e -> hop(world));
+		}
+
+		client.createMenuEntry(-1)
+			.setOption("Message")
+			.setTarget(target)
+			.setType(MenuAction.RUNELITE)
+			.onClick(e ->
+			{
+				openAndActivate(name);
+				openPmInterface(name);
+			});
+	}
+
+	/**
+	 * The world a friend is on, if we can and may hop there; otherwise 0. Client thread.
+	 */
+	int hopWorldFor(String name)
+	{
+		FriendContainer friends = client.getFriendContainer();
+		Friend friend = friends != null ? friends.findByName(name) : null;
+		if (friend == null || friend.getWorld() <= 0 || friend.getWorld() == client.getWorld())
+		{
+			return 0;
+		}
+
+		WorldResult worlds = worldService.getWorlds();
+		if (worlds == null)
+		{
+			return 0;
+		}
+		World current = worlds.findWorld(client.getWorld());
+		World target = worlds.findWorld(friend.getWorld());
+		if (current == null || target == null
+			|| (!current.getTypes().contains(WorldType.PVP) && target.getTypes().contains(WorldType.PVP)))
+		{
+			// Like the World Hopper, never offer a hop from a normal world into a PvP world
+			return 0;
+		}
+		return friend.getWorld();
+	}
+
+	/** Called from the side panel (EDT). */
+	void hopToFriend(String name)
+	{
+		clientThread.invoke(() ->
+		{
+			int world = hopWorldFor(name);
+			if (world > 0)
+			{
+				hop(world);
+			}
+		});
+	}
+
+	private void hop(int worldId)
+	{
+		WorldResult worlds = worldService.getWorlds();
+		World world = worlds != null ? worlds.findWorld(worldId) : null;
+		if (world == null)
+		{
+			return;
+		}
+
+		net.runelite.api.World rsWorld = client.createWorld();
+		rsWorld.setActivity(world.getActivity());
+		rsWorld.setAddress(world.getAddress());
+		rsWorld.setId(world.getId());
+		rsWorld.setPlayerCount(world.getPlayers());
+		rsWorld.setLocation(world.getRegion().getId());
+		rsWorld.setTypes(WorldUtil.toWorldTypes(world.getTypes()));
+
+		if (client.getGameState() == GameState.LOGIN_SCREEN)
+		{
+			client.changeWorld(rsWorld);
+			return;
+		}
+		hopTarget = rsWorld;
+		hopAttempts = 0;
+	}
+
+	private void tickHop()
+	{
+		if (hopTarget == null)
+		{
+			return;
+		}
+		if (client.getWidget(InterfaceID.Worldswitcher.BUTTONS) == null)
+		{
+			client.openWorldHopper();
+			if (++hopAttempts >= HOP_MAX_ATTEMPTS)
+			{
+				hopTarget = null;
+			}
+		}
+		else
+		{
+			client.hopToWorld(hopTarget);
+			hopTarget = null;
+		}
+	}
+
+	// ------------------------------------------------------------------ history (client thread)
+
+	private void loadHistory(long account)
+	{
+		loadedAccount = account;
+		if (historyStore == null || !config.saveHistory() || account == -1)
+		{
+			return;
+		}
+		executor.execute(() ->
+		{
+			List<HistoryStore.Loaded> loaded = historyStore.load(account, MEMORY_MESSAGES);
+			clientThread.invoke(() -> mergeHistory(account, loaded));
+		});
+	}
+
+	private void mergeHistory(long account, List<HistoryStore.Loaded> loaded)
+	{
+		if (account != loadedAccount)
+		{
+			return;
+		}
+
+		synchronized (this)
+		{
+			for (HistoryStore.Loaded l : loaded)
+			{
+				if (l.name == null || l.name.isEmpty())
+				{
+					continue;
+				}
+				Conversation conversation = conversations.computeIfAbsent(l.key, k -> new Conversation(l.name));
+
+				// Messages that arrived since login may already be in the file; don't show them twice
+				Set<String> present = new HashSet<>();
+				for (PmMessage m : conversation.getMessages())
+				{
+					present.add(m.getTimestamp() + "|" + m.isOutgoing() + "|" + m.getText());
+				}
+				List<PmMessage> older = new ArrayList<>();
+				for (HistoryStore.SavedMessage sm : l.recent)
+				{
+					if (!present.contains(HistoryStore.id(sm)))
+					{
+						older.add(new PmMessage(sm.t, sm.o, conversation.getDisplayName(), sm.x));
+					}
+				}
+				conversation.prependAll(older, MEMORY_MESSAGES);
+				conversation.setStoredCount(Math.max(conversation.getStoredCount(), l.total));
+				l.previousNames.forEach(conversation::addPreviousName);
+			}
+		}
+		rebuildAllMessages();
+		panelDirty = true;
+	}
+
+	private void rebuildAllMessages()
+	{
+		List<PmMessage> everything = new ArrayList<>();
+		for (Conversation c : getConversations())
+		{
+			everything.addAll(c.getMessages());
+		}
+		everything.sort(Comparator.comparingLong(PmMessage::getTimestamp));
+		allMessages.clear();
+		int from = Math.max(0, everything.size() - MEMORY_MESSAGES);
+		allMessages.addAll(everything.subList(from, everything.size()));
+		allVersion++;
+	}
+
+	/**
+	 * Appends one message to its conversation's file, and trims the file if it has grown past the
+	 * configured limit. Client thread.
+	 */
+	private void persist(String name, PmMessage message)
+	{
+		if (historyStore == null || !config.saveHistory() || loadedAccount == -1)
+		{
+			return;
+		}
+
+		String key = Text.standardize(name);
+		Conversation conversation;
+		synchronized (this)
+		{
+			conversation = conversations.get(key);
+		}
+		if (conversation == null)
+		{
+			return;
+		}
+
+		long account = loadedAccount;
+		HistoryStore.SavedMessage saved = new HistoryStore.SavedMessage(message.getTimestamp(), message.isOutgoing(), message.getText());
+		executor.execute(() -> historyStore.append(account, key, saved));
+
+		int stored = conversation.getStoredCount() + 1;
+		int limit = config.historyLimit().getLimit();
+		// Trim in batches rather than rewriting the file for every message
+		if (limit > 0 && stored > limit + Math.max(20, limit / 10))
+		{
+			executor.execute(() -> historyStore.trim(account, key, limit));
+			stored = limit;
+		}
+		conversation.setStoredCount(stored);
+	}
+
+	/** Saves the small index of names soon, batching several changes into one write. */
+	private void scheduleSave()
+	{
+		if (historyStore == null || !config.saveHistory())
+		{
+			return;
+		}
+		if (saveFuture == null || saveFuture.isDone())
+		{
+			saveFuture = executor.schedule(() -> clientThread.invoke(this::saveNow), 2, TimeUnit.SECONDS);
+		}
+	}
+
+	/** Writes the index of conversations (names and previous names). Messages are saved as they arrive. */
+	private void saveNow()
+	{
+		if (historyStore == null || !config.saveHistory() || loadedAccount == -1)
+		{
+			return;
+		}
+
+		HistoryStore.Index index = new HistoryStore.Index();
+		for (Map.Entry<String, Conversation> e : conversationEntries())
+		{
+			Conversation c = e.getValue();
+			if (c.getStoredCount() == 0 && c.isEmpty() && c.getPreviousNames().isEmpty())
+			{
+				continue;
+			}
+			HistoryStore.IndexEntry entry = new HistoryStore.IndexEntry();
+			entry.name = c.getDisplayName();
+			entry.previousNames = c.getPreviousNames();
+			index.conversations.put(e.getKey(), entry);
+		}
+
+		long account = loadedAccount;
+		executor.execute(() -> historyStore.saveIndex(account, index));
+	}
+
+	/** Called from the panel (EDT): older messages than the {@code alreadyShown} newest ones. */
+	void loadOlder(String key, int alreadyShown, int count, java.util.function.Consumer<List<PmMessage>> callback)
+	{
+		long account = loadedAccount;
+		if (historyStore == null || !config.saveHistory() || account == -1)
+		{
+			SwingUtilities.invokeLater(() -> callback.accept(new ArrayList<>()));
+			return;
+		}
+		executor.execute(() ->
+		{
+			String name;
+			synchronized (this)
+			{
+				Conversation c = conversations.get(key);
+				name = c != null ? c.getDisplayName() : key;
+			}
+			List<PmMessage> older = new ArrayList<>();
+			for (HistoryStore.SavedMessage sm : historyStore.readOlder(account, key, alreadyShown, count))
+			{
+				older.add(new PmMessage(sm.t, sm.o, name, sm.x));
+			}
+			SwingUtilities.invokeLater(() -> callback.accept(older));
+		});
+	}
+
+	/** Called from the panel (EDT): conversations with a message containing the text, across all history. */
+	void searchHistory(String query, java.util.function.Consumer<Set<String>> callback)
+	{
+		long account = loadedAccount;
+		if (historyStore == null || !config.saveHistory() || account == -1)
+		{
+			return;
+		}
+		executor.execute(() ->
+		{
+			Set<String> hits = historyStore.search(account, query);
+			SwingUtilities.invokeLater(() -> callback.accept(hits));
+		});
+	}
+
+	// ------------------------------------------------------------------ side panel
+
+	private synchronized List<Conversation> getConversations()
+	{
+		return new ArrayList<>(conversations.values());
+	}
+
+	/** Client thread. */
+	private PanelState buildPanelState()
+	{
+		FriendContainer friends = client.getFriendContainer();
+		List<PanelState.Summary> summaries = new ArrayList<>();
+		PanelState.Summary selected = null;
+		List<PmMessage> selectedMessages = new ArrayList<>();
+		String selectedKey = panelSelectedKey;
+
+		List<Conversation> openList = getOpenTabs();
+		for (Map.Entry<String, Conversation> e : conversationEntries())
+		{
+			Conversation c = e.getValue();
+			PmMessage last = c.getLast();
+			if (last == null && !e.getKey().equals(selectedKey) && !openList.contains(c))
+			{
+				continue;
+			}
+
+			int world = -1;
+			if (friends != null)
+			{
+				Friend f = friends.findByName(c.getDisplayName());
+				if (f != null)
+				{
+					world = f.getWorld();
+				}
+			}
+
+			PanelState.Summary s = new PanelState.Summary(
+				e.getKey(),
+				c.getDisplayName(),
+				world,
+				last != null ? last.getTimestamp() : 0,
+				last != null ? last.getText() : "",
+				last != null && last.isOutgoing(),
+				c.getUnread(),
+				openList.contains(c),
+				c.getStoredCount());
+			summaries.add(s);
+
+			if (e.getKey().equals(selectedKey))
+			{
+				selected = s;
+				selectedMessages = c.getMessages();
+			}
+		}
+		summaries.sort(Comparator.comparingLong(PanelState.Summary::getLastTime).reversed());
+
+		String own = client.getGameState() == GameState.LOGGED_IN ? renderer.ownName() : "";
+		int ownWorld = client.getGameState() == GameState.LOGGED_IN ? client.getWorld() : 0;
+		List<PanelState.OnlineFriend> online = new ArrayList<>();
+		if (friends != null && client.getGameState() == GameState.LOGGED_IN)
+		{
+			for (Friend f : friends.getMembers())
+			{
+				if (f != null && f.getName() != null && f.getWorld() > 0)
+				{
+					online.add(new PanelState.OnlineFriend(cleanName(f.getName()), f.getWorld()));
+				}
+			}
+			online.sort(Comparator.comparing(f -> f.getName().toLowerCase(java.util.Locale.ROOT)));
+		}
+
+		return new PanelState(own, ownWorld, summaries, selected, selectedMessages, online);
+	}
+
+	private synchronized List<Map.Entry<String, Conversation>> conversationEntries()
+	{
+		return new ArrayList<>(conversations.entrySet());
+	}
+
+	void setPanelVisible(boolean visible)
+	{
+		panelVisible = visible;
+		if (visible)
+		{
+			markPanelSelectionRead();
+		}
+		panelDirty = true;
+	}
+
+	private void markPanelSelectionRead()
+	{
+		String key = panelSelectedKey;
+		if (key == null)
+		{
+			return;
+		}
+		synchronized (this)
+		{
+			Conversation c = conversations.get(key);
+			if (c != null)
+			{
+				c.setUnread(0);
+			}
+		}
+	}
+
+	/** Called from the panel (EDT). Null goes back to the list. */
+	void selectConversation(String key)
+	{
+		panelSelectedKey = key;
+		if (key != null)
+		{
+			synchronized (this)
+			{
+				Conversation c = conversations.get(key);
+				if (c != null)
+				{
+					// Reading it in the panel marks it read and makes Tab reply to this player,
+					// without opening a tab above the chat
+					c.setUnread(0);
+					panelReplyName = c.getDisplayName();
+					panelSelectedAt = System.nanoTime();
+				}
+			}
+		}
+		else
+		{
+			panelReplyName = null;
+		}
+		panelDirty = true;
+
+		// Give keyboard focus back to the game, so Tab reaches it instead of the side panel
+		java.awt.Canvas canvas = client.getCanvas();
+		if (canvas != null)
+		{
+			canvas.requestFocusInWindow();
+		}
+	}
+
+	/** Called from the panel (EDT). */
+	void startConversation(String name)
+	{
+		String clean = Text.toJagexName(name).trim();
+		if (clean.isEmpty())
+		{
+			return;
+		}
+		// Just the game's PM box: the tab opens once a message has been sent
+		openPmInterface(clean);
+	}
+
+	/** Opens the game's own "Send private message to ..." box. */
+	void openPmInterface(String name)
+	{
+		if (SwingUtilities.isEventDispatchThread())
+		{
+			// Called from the side panel: give the keyboard back to the game so you can type right away
+			java.awt.Canvas canvas = client.getCanvas();
+			if (canvas != null)
+			{
+				canvas.requestFocusInWindow();
+			}
+		}
+		clientThread.invoke(() ->
+		{
+			if (client.getGameState() == GameState.LOGGED_IN && !inputDialogOpen)
+			{
+				client.runScript(ScriptID.OPEN_PRIVATE_MESSAGE_INTERFACE, name);
+			}
+		});
+	}
+
+	/** Called from the panel (EDT). */
+	void openTab(String key)
+	{
+		synchronized (this)
+		{
+			Conversation c = conversations.get(key);
+			if (c != null)
+			{
+				if (!openTabs.contains(c))
+				{
+					openTabs.add(c);
+				}
+				activate(c);
+			}
+		}
+		panelDirty = true;
+	}
+
+	/** Called from the panel (EDT). */
+	void closeTab(String key)
+	{
+		Conversation c;
+		synchronized (this)
+		{
+			c = conversations.get(key);
+		}
+		if (c != null)
+		{
+			closeTab(c);
+		}
+		panelDirty = true;
+	}
+
+	/** Called from the panel (EDT). */
+	void deleteConversation(String key)
+	{
+		clientThread.invoke(() ->
+		{
+			synchronized (this)
+			{
+				Conversation c = conversations.remove(key);
+				if (c != null)
+				{
+					openTabs.remove(c);
+					if (active == c)
+					{
+						active = null;
+					}
+				}
+			}
+			if (key.equals(panelSelectedKey))
+			{
+				panelSelectedKey = null;
+			}
+			rebuildAllMessages();
+			panelDirty = true;
+			if (historyStore != null && loadedAccount != -1)
+			{
+				long account = loadedAccount;
+				executor.execute(() -> historyStore.deleteConversation(account, key));
+			}
+			saveNow();
+		});
+	}
+
+	private static BufferedImage navIcon()
+	{
+		BufferedImage img = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
+		java.awt.Graphics2D g = img.createGraphics();
+		g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+		g.setColor(new Color(220, 220, 220));
+		g.fillRoundRect(1, 2, 14, 10, 5, 5);
+		g.fillPolygon(new int[]{4, 8, 4}, new int[]{11, 11, 15}, 3);
+		g.setColor(new Color(40, 40, 40));
+		g.fillOval(4, 6, 2, 2);
+		g.fillOval(7, 6, 2, 2);
+		g.fillOval(10, 6, 2, 2);
+		g.dispose();
+		return img;
+	}
+
+	/**
+	 * Adjusts native widgets right before each frame: hides split PMs, makes room above the chatbox for
+	 * the tabs, and hides the chat lines while a conversation fills the chatbox.
+	 */
+	@Subscribe
+	public void onBeforeRender(BeforeRender event)
+	{
+		if (client.getGameState() != GameState.LOGGED_IN)
+		{
+			return;
+		}
+
+		setHidden(InterfaceID.PmChat.CONTAINER, config.hideSplitPms());
+
+		Widget chatArea = client.getWidget(InterfaceID.Chatbox.CHATAREA);
+		boolean chatOpen = chatArea != null && !chatArea.isHidden();
+		boolean tabsInChatbox = !config.separateWindow() && hasOpenTabs();
+
+		// Move the broadcast/news box and split PMs up so the tabs don't cover them
+		int shift = tabsInChatbox ? renderer.tabHeight() : 0;
+		shift(InterfaceID.Chatbox.CHATCRM, shift);
+		shift(InterfaceID.PmChat.CONTAINER, config.hideSplitPms() ? 0 : shift);
+
+		measureChatLayout();
+		ChatLayout measured = chatLayout;
+		if (measured != null && measured.isShadowed() != inputShadowed)
+		{
+			// The chatbox switched between opaque and transparent; the old measurements no longer apply
+			chatLayout = null;
+		}
+
+		// Let the open conversation fill the chatbox. Step aside while an input dialog (e.g. the PM box) is open.
+		conversationInChatbox = tabsInChatbox && chatOpen && getActive() != null && !inputDialogOpen;
+		// The chat lines make way for the conversation. The game's scrollbar stays (we move its thumb),
+		// unless we have to fall back to drawing everything ourselves
+		setHidden(InterfaceID.Chatbox.SCROLLAREA, conversationInChatbox);
+		setHidden(InterfaceID.Chatbox.CHATSCROLLBAR, conversationInChatbox && chatLayout == null);
+
+		// Replace "Name: Press Enter to Chat..." with "Name: Press Tab to chat", but never hide text being typed
+		Widget input = client.getWidget(InterfaceID.Chatbox.INPUT);
+		boolean idleInput = input != null && input.getText() != null && input.getText().contains(PRESS_ENTER);
+		if (idleInput)
+		{
+			readInputStyle(input);
+		}
+		inputReplaced = conversationInChatbox && idleInput;
+		setHidden(InterfaceID.Chatbox.INPUT, inputReplaced);
+
+		// Let the game draw the conversation with its own font, exactly like its chat lines
+		Conversation shown = getActive();
+		if (conversationInChatbox && shown != null)
+		{
+			conversationDrawnByGame = chatWidgets.update(shown, java.util.Collections.emptyList(), allVersion, chatLayout,
+				getScrollOffset(), inputShadowed, inputReplaced);
+			if (conversationDrawnByGame)
+			{
+				clampScroll(chatWidgets.getMaxScroll());
+				chatWidgets.updateScrollbar(getScrollOffset(), chatWidgets.getMaxScroll(),
+					chatWidgets.getVisibleLines(), chatWidgets.getTotalLines());
+			}
+		}
+		else
+		{
+			conversationDrawnByGame = false;
+			chatWidgets.hide();
+		}
+	}
+
+	// ------------------------------------------------------------------ widget helpers (client thread)
+
+	private void measureChatLayout()
+	{
+		Widget scroll = client.getWidget(InterfaceID.Chatbox.SCROLLAREA);
+		if (scroll == null || scroll.isHidden() || hiddenByUs.contains(InterfaceID.Chatbox.SCROLLAREA))
+		{
+			return;
+		}
+
+		// A chat line can be several text widgets side by side (name, then message), so the left edge is
+		// the leftmost one and the line width runs to the rightmost edge
+		int minHeight = Integer.MAX_VALUE;
+		int maxBottom = -1;
+		int minX = Integer.MAX_VALUE;
+		int maxRight = 0;
+		Widget sample = null;
+		for (Widget[] group : new Widget[][]{scroll.getStaticChildren(), scroll.getDynamicChildren()})
+		{
+			if (group == null)
+			{
+				continue;
+			}
+			for (Widget line : group)
+			{
+				if (line == null || line.isHidden() || line.getHeight() <= 0 || line.getWidth() <= 0
+					|| line.getText() == null || line.getText().isEmpty())
+				{
+					continue;
+				}
+				if (line.getHeight() < minHeight)
+				{
+					sample = line;
+				}
+				minHeight = Math.min(minHeight, line.getHeight());
+				minX = Math.min(minX, line.getRelativeX());
+				maxRight = Math.max(maxRight, line.getRelativeX() + line.getWidth());
+				maxBottom = Math.max(maxBottom, line.getRelativeY() + line.getHeight());
+			}
+		}
+		if (sample == null || maxBottom < 0 || minHeight > 30 || minX > scroll.getWidth() / 3)
+		{
+			return;
+		}
+
+		int contentHeight = Math.max(scroll.getScrollHeight(), scroll.getHeight());
+		int bottomGap = Math.max(0, Math.min(20, contentHeight - maxBottom));
+		int width = Math.min(maxRight, scroll.getWidth()) - minX;
+		chatLayout = new ChatLayout(minX, width, minHeight, bottomGap,
+			sample.getFontId(), sample.getXTextAlignment(), sample.getYTextAlignment(), sample.getTextShadowed());
+	}
+
+	private void setHidden(int widgetId, boolean hide)
+	{
+		Widget w = client.getWidget(widgetId);
+		if (w == null)
+		{
+			hiddenByUs.remove(widgetId);
+			return;
+		}
+
+		if (hide)
+		{
+			if (!w.isHidden())
+			{
+				w.setHidden(true);
+				hiddenByUs.add(widgetId);
+			}
+		}
+		else if (hiddenByUs.remove(widgetId))
+		{
+			// Only ever show again what we hid ourselves
+			w.setHidden(false);
+		}
+	}
+
+	private void shift(int widgetId, int amount)
+	{
+		Widget w = client.getWidget(widgetId);
+		if (w == null)
+		{
+			shifted.remove(widgetId);
+			return;
+		}
+
+		int[] state = shifted.get(widgetId);
+		if (amount == 0)
+		{
+			if (state != null)
+			{
+				shifted.remove(widgetId);
+				w.setForcedPosition(-1, -1);
+				w.revalidate();
+			}
+			return;
+		}
+
+		Widget parent = w.getParent();
+		int pw = parent != null ? parent.getWidth() : 0;
+		int ph = parent != null ? parent.getHeight() : 0;
+		if (state == null || state[2] != pw || state[3] != ph || state[4] != w.getHeight())
+		{
+			// Measure where the game wants the widget, then move it up from there
+			w.setForcedPosition(-1, -1);
+			w.revalidate();
+			state = new int[]{w.getRelativeX(), w.getRelativeY(), pw, ph, w.getHeight(), Integer.MIN_VALUE};
+			shifted.put(widgetId, state);
+		}
+
+		w.setForcedPosition(state[0], state[1] - amount);
+		if (state[5] != amount)
+		{
+			state[5] = amount;
+			w.revalidate();
+		}
+	}
+
+	private void restoreWidgets()
+	{
+		chatWidgets.reset();
+		conversationDrawnByGame = false;
+		for (int id : new ArrayList<>(hiddenByUs))
+		{
+			setHidden(id, false);
+		}
+		for (int id : new ArrayList<>(shifted.keySet()))
+		{
+			shift(id, 0);
+		}
+		conversationInChatbox = false;
+		inputReplaced = false;
+	}
+
+	private void readInputStyle(Widget input)
+	{
+		Color base = new Color(input.getTextColor());
+		inputNameColor = base;
+		inputHintColor = base;
+		inputShadowed = input.getTextShadowed();
+
+		// The hint part is usually wrapped in a <col=rrggbb> tag
+		String text = input.getText();
+		int col = text.indexOf("<col=");
+		if (col >= 0 && col + 11 <= text.length())
+		{
+			try
+			{
+				inputHintColor = new Color(Integer.parseInt(text.substring(col + 5, col + 11), 16));
+			}
+			catch (NumberFormatException ignored)
+			{
+				// keep the base colour
+			}
+		}
+	}
+
+	// ------------------------------------------------------------------ state
+
+	private synchronized void addMessage(String name, PmMessage message)
+	{
+		Conversation conversation = getOrCreate(name);
+		conversation.add(message, MEMORY_MESSAGES);
+
+		if (!openTabs.contains(conversation) && (message.isOutgoing() || config.openOnIncoming()))
+		{
+			openTabs.add(conversation);
+		}
+
+		boolean readInPanel = panelVisible && Text.standardize(name).equals(panelSelectedKey);
+		if (conversation == active)
+		{
+			scrollOffset = 0;
+		}
+		else if (!message.isOutgoing() && !readInPanel)
+		{
+			conversation.setUnread(conversation.getUnread() + 1);
+		}
+	}
+
+	private Conversation getOrCreate(String name)
+	{
+		Conversation conversation = conversations.computeIfAbsent(Text.standardize(name), k -> new Conversation(name));
+		// Keep the latest spelling/casing of the name
+		conversation.setDisplayName(name);
+		return conversation;
+	}
+
+	private synchronized void openAndActivate(String name)
+	{
+		Conversation conversation = getOrCreate(name);
+		if (!openTabs.contains(conversation))
+		{
+			openTabs.add(conversation);
+		}
+		activate(conversation);
+	}
+
+	private void activate(Conversation conversation)
+	{
+		panelDirty = true;
+		active = conversation;
+		activeSelectedAt = System.nanoTime();
+		scrollOffset = 0;
+		if (conversation != null)
+		{
+			conversation.setUnread(0);
+		}
+	}
+
+	private synchronized void clickTab(Conversation conversation)
+	{
+		if (config.separateWindow())
+		{
+			// In the PM window, clicking the open tab minimizes the window to just its tabs
+			if (windowMinimized)
+			{
+				windowMinimized = false;
+				activate(conversation);
+			}
+			else if (conversation == active)
+			{
+				windowMinimized = true;
+			}
+			else
+			{
+				activate(conversation);
+			}
+		}
+		else if (conversation == null)
+		{
+			activate(null);
+		}
+		else
+		{
+			// Clicking the open tab again goes back to the normal chat
+			activate(active == conversation ? null : conversation);
+		}
+	}
+
+	private synchronized void closeTab(Conversation conversation)
+	{
+		panelDirty = true;
+		openTabs.remove(conversation);
+		conversation.setUnread(0);
+		if (active == conversation)
+		{
+			active = null;
+		}
+	}
+
+	synchronized List<Conversation> getOpenTabs()
+	{
+		return new ArrayList<>(openTabs);
+	}
+
+	private synchronized boolean hasOpenTabs()
+	{
+		return !openTabs.isEmpty();
+	}
+
+	synchronized Conversation getActive()
+	{
+		return active;
+	}
+
+	synchronized int getScrollOffset()
+	{
+		return scrollOffset;
+	}
+
+	synchronized void scrollBy(int lines)
+	{
+		scrollOffset = Math.max(0, scrollOffset + lines);
+	}
+
+	synchronized void setScroll(int offset)
+	{
+		scrollOffset = Math.max(0, offset);
+	}
+
+	synchronized void clampScroll(int max)
+	{
+		scrollOffset = Math.max(0, Math.min(scrollOffset, max));
+	}
+
+	/** Only call on the client thread. */
+	List<PmMessage> getAllMessages()
+	{
+		return new ArrayList<>(allMessages);
+	}
+
+	// ------------------------------------------------------------------ input
+
+	private TabSurface[] surfaces()
+	{
+		return new TabSurface[]{chatboxOverlay, windowOverlay};
+	}
+
+	private MouseEvent handleMousePress(MouseEvent e)
+	{
+		if (e.isAltDown())
+		{
+			// Alt is used to move and resize overlays
+			return e;
+		}
+
+		Point p = e.getPoint();
+		if (SwingUtilities.isLeftMouseButton(e) && chatboxOverlay.scrollbarPress(p))
+		{
+			e.consume();
+			return e;
+		}
+		for (TabSurface surface : surfaces())
+		{
+			for (TabHit hit : surface.getTabHits())
+			{
+				if (!hit.getTab().contains(p))
+				{
+					continue;
+				}
+
+				if (hit.getArrow() != 0)
+				{
+					if (SwingUtilities.isLeftMouseButton(e))
+					{
+						surface.scrollTabs(hit.getArrow());
+					}
+					e.consume();
+					return e;
+				}
+
+				Conversation c = hit.getConversation();
+				if (SwingUtilities.isRightMouseButton(e))
+				{
+					// Let the game open its menu; onMenuOpened fills it with our options
+					return e;
+				}
+				if (c != null && (SwingUtilities.isMiddleMouseButton(e) || (hit.getClose() != null && hit.getClose().contains(p))))
+				{
+					closeTab(c);
+				}
+				else if (SwingUtilities.isLeftMouseButton(e))
+				{
+					clickTab(c);
+				}
+				e.consume();
+				return e;
+			}
+		}
+		return consumeIfOverUs(e);
+	}
+
+	private MouseEvent consumeIfOverUs(MouseEvent e)
+	{
+		TabHit under = tabAt(e.getPoint());
+		if (e.isAltDown() || (SwingUtilities.isRightMouseButton(e) && under != null && under.getArrow() == 0 && under.getConversation() != null))
+		{
+			return e;
+		}
+		for (TabSurface surface : surfaces())
+		{
+			if (surface.isOverUs(e.getPoint()))
+			{
+				e.consume();
+				break;
+			}
+		}
+		return e;
+	}
+
+	private MouseWheelEvent handleWheel(MouseWheelEvent e)
+	{
+		for (TabSurface surface : surfaces())
+		{
+			if (surface.isOverHistory(e.getPoint()))
+			{
+				synchronized (this)
+				{
+					// Scrolling down (positive rotation) moves towards the newest messages
+					scrollOffset = Math.max(0, scrollOffset - e.getWheelRotation() * SCROLL_STEP);
+				}
+				e.consume();
+				break;
+			}
+		}
+		return e;
+	}
+
+	@Override
+	public void keyTyped(KeyEvent e)
+	{
+		if (swallowTab && e.getKeyChar() == '\t')
+		{
+			e.consume();
+		}
+	}
+
+	@Override
+	public void keyPressed(KeyEvent e)
+	{
+		if (e.getKeyCode() != KeyEvent.VK_TAB || e.isShiftDown() || e.isControlDown() || e.isAltDown())
+		{
+			return;
+		}
+
+		swallowTab = false;
+		if (!config.tabReply() || inputDialogOpen || client.getGameState() != GameState.LOGGED_IN)
+		{
+			return;
+		}
+
+		// Reply to whoever was picked last: an open tab above the chat, or a conversation in the panel
+		Conversation conversation = getActive();
+		String panelName = panelVisible ? panelReplyName : null;
+		String name;
+		if (conversation != null && (panelName == null || activeSelectedAt >= panelSelectedAt))
+		{
+			name = conversation.getDisplayName();
+		}
+		else
+		{
+			name = panelName;
+		}
+		if (name == null)
+		{
+			return;
+		}
+
+		swallowTab = true;
+		e.consume();
+
+		clientThread.invoke(() -> client.runScript(ScriptID.OPEN_PRIVATE_MESSAGE_INTERFACE, name));
+	}
+
+	@Override
+	public void keyReleased(KeyEvent e)
+	{
+		if (swallowTab && e.getKeyCode() == KeyEvent.VK_TAB)
+		{
+			swallowTab = false;
+			e.consume();
+		}
+	}
+
+	// ------------------------------------------------------------------ helpers
+
+	private static String cleanName(String raw)
+	{
+		if (raw == null)
+		{
+			return "";
+		}
+		String name = Text.removeTags(raw);
+		// Menu targets can carry a combat level, e.g. "Mia  (level-90)"
+		int level = name.indexOf("(level-");
+		if (level >= 0)
+		{
+			name = name.substring(0, level);
+		}
+		return Text.toJagexName(name).trim();
+	}
+
+	private static String cleanMessage(String raw)
+	{
+		if (raw == null)
+		{
+			return "";
+		}
+		return Text.removeFormattingTags(raw)
+			.replace("<lt>", "<")
+			.replace("<gt>", ">");
+	}
+}

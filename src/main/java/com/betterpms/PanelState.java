@@ -1,0 +1,44 @@
+package com.betterpms;
+
+import java.util.List;
+import javax.annotation.Nullable;
+import lombok.Value;
+
+/**
+ * An immutable snapshot of what the side panel shows. Built on the client thread, read on the EDT.
+ */
+@Value
+class PanelState
+{
+	@Value
+	static class Summary
+	{
+		String key;
+		String name;
+		/** -1 = not on friends list, 0 = offline, otherwise the world */
+		int world;
+		long lastTime;
+		String preview;
+		boolean lastOutgoing;
+		int unread;
+		boolean tabOpen;
+		/** Messages saved on disk, which can be more than are kept in memory. */
+		int storedTotal;
+	}
+
+	@Value
+	static class OnlineFriend
+	{
+		String name;
+		int world;
+	}
+
+	String ownName;
+	int ownWorld;
+	List<Summary> conversations;
+	@Nullable
+	Summary selected;
+	List<PmMessage> selectedMessages;
+	/** Friends who are online right now, sorted by name. */
+	List<OnlineFriend> onlineFriends;
+}

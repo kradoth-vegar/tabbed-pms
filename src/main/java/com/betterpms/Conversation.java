@@ -1,0 +1,109 @@
+package com.betterpms;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Deque;
+import java.util.List;
+import javax.annotation.Nullable;
+import lombok.Getter;
+import lombok.Setter;
+
+/**
+ * The PM history with one player. Messages are only touched on the client thread.
+ */
+class Conversation
+{
+	@Getter
+	@Setter
+	private volatile String displayName;
+
+	@Getter
+	@Setter
+	private volatile int unread;
+
+	/**
+	 * Bumped every time the messages change, so views know when to rebuild.
+	 */
+	@Getter
+	private int version;
+
+	/** How many messages with this player are saved on disk (client thread). */
+	@Getter
+	@Setter
+	private int storedCount;
+
+	private final Deque<PmMessage> messages = new ArrayDeque<>();
+
+	/** Names this player has had before, oldest first. */
+	private final java.util.Set<String> previousNames = new java.util.LinkedHashSet<>();
+
+	Conversation(String displayName)
+	{
+		this.displayName = displayName;
+	}
+
+	void add(PmMessage message, int max)
+	{
+		messages.addLast(message);
+		trim(max);
+		version++;
+	}
+
+	/**
+	 * Adds older (e.g. saved) messages in front of the ones already here.
+	 */
+	void prependAll(Collection<PmMessage> older, int max)
+	{
+		List<PmMessage> list = new ArrayList<>(older);
+		for (int i = list.size() - 1; i >= 0; i--)
+		{
+			messages.addFirst(list.get(i));
+		}
+		trim(max);
+		version++;
+	}
+
+	void clear()
+	{
+		messages.clear();
+		version++;
+	}
+
+	private void trim(int max)
+	{
+		while (messages.size() > Math.max(1, max))
+		{
+			messages.removeFirst();
+		}
+	}
+
+	synchronized void addPreviousName(String name)
+	{
+		if (name != null && !name.trim().isEmpty() && !name.equalsIgnoreCase(displayName))
+		{
+			previousNames.add(name.trim());
+		}
+	}
+
+	synchronized List<String> getPreviousNames()
+	{
+		return new ArrayList<>(previousNames);
+	}
+
+	List<PmMessage> getMessages()
+	{
+		return new ArrayList<>(messages);
+	}
+
+	boolean isEmpty()
+	{
+		return messages.isEmpty();
+	}
+
+	@Nullable
+	PmMessage getLast()
+	{
+		return messages.peekLast();
+	}
+}

@@ -1,0 +1,290 @@
+package com.betterpms;
+
+import java.awt.Color;
+import net.runelite.client.config.Alpha;
+import net.runelite.client.config.Config;
+import net.runelite.client.config.ConfigGroup;
+import net.runelite.client.config.ConfigItem;
+import net.runelite.client.config.ConfigSection;
+import net.runelite.client.config.Keybind;
+
+@ConfigGroup(BetterPmsConfig.GROUP)
+public interface BetterPmsConfig extends Config
+{
+	String GROUP = "betterpms";
+
+	@ConfigSection(
+		name = "Hover info",
+		description = "Hold a key while hovering a tab to see more about the player",
+		position = 15
+	)
+	String hoverSection = "hover";
+
+	@ConfigItem(
+		keyName = "notesHotkey",
+		name = "Show notes",
+		description = "Hold this while hovering a tab to see the player's note from the Friend Notes plugin",
+		position = 1,
+		section = hoverSection
+	)
+	default Keybind notesHotkey()
+	{
+		return Keybind.SHIFT;
+	}
+
+	@ConfigItem(
+		keyName = "namesHotkey",
+		name = "Show previous names",
+		description = "Hold this while hovering a tab to see the player's previous names",
+		position = 2,
+		section = hoverSection
+	)
+	default Keybind namesHotkey()
+	{
+		return Keybind.CTRL;
+	}
+
+	@Alpha
+	@ConfigItem(
+		keyName = "tooltipBg",
+		name = "Tooltip background",
+		description = "Background of the notes / previous names box",
+		position = 3,
+		section = hoverSection
+	)
+	default Color tooltipBackground()
+	{
+		return new Color(70, 61, 50, 200);
+	}
+
+	@ConfigItem(
+		keyName = "tooltipNameColour",
+		name = "Tooltip name",
+		description = "Color of the player's name at the top of the box",
+		position = 4,
+		section = hoverSection
+	)
+	default Color tooltipNameColor()
+	{
+		return new Color(0x00FFFF);
+	}
+
+	@ConfigItem(
+		keyName = "tooltipTextColor",
+		name = "Tooltip text",
+		description = "Color of the notes and previous names in the box",
+		position = 5,
+		section = hoverSection
+	)
+	default Color tooltipTextColor()
+	{
+		return Color.WHITE;
+	}
+
+	@ConfigSection(
+		name = "Colors",
+		description = "Colors of tabs and messages",
+		position = 20
+	)
+	String colorSection = "colors";
+
+	@ConfigItem(
+		keyName = "separateWindow",
+		name = "Separate PM window",
+		description = "Show the PM tabs in their own window instead of above the chatbox. Hold Alt to move the window, and drag its edges with Alt held to resize it",
+		position = 1
+	)
+	default boolean separateWindow()
+	{
+		return false;
+	}
+
+	@net.runelite.client.config.Range(min = 1, max = 20)
+	@ConfigItem(
+		keyName = "maxVisibleTabs",
+		name = "Max tabs shown",
+		description = "How many PM tabs to show at once. With more, arrows appear to scroll through them",
+		position = 9
+	)
+	default int maxVisibleTabs()
+	{
+		return 5;
+	}
+
+	@ConfigItem(
+		keyName = "showSidePanel",
+		name = "Side panel",
+		description = "Show the Better PMs side panel with all your conversations",
+		position = 9
+	)
+	default boolean showSidePanel()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "saveHistory",
+		name = "Save history",
+		description = "Keep your PM history between sessions (stored on this computer, per account). Turning this off deletes the saved history for the logged-in account",
+		position = 10
+	)
+	default boolean saveHistory()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "tabReply",
+		name = "Tab replies to open tab",
+		description = "When a PM tab is open, pressing Tab starts a private message to that player instead of the last person who messaged you",
+		position = 2
+	)
+	default boolean tabReply()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "openOnIncoming",
+		name = "Open tab on new PM",
+		description = "Open (or reopen) a tab when someone sends you a private message",
+		position = 3
+	)
+	default boolean openOnIncoming()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "hideSplitPms",
+		name = "Hide split PMs",
+		description = "Hide the private messages the game shows above the chatbox when 'Split friends private chat' is on. The messages still show in the tabs",
+		position = 4
+	)
+	default boolean hideSplitPms()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "showInNormalChat",
+		name = "Show PMs in normal chat",
+		description = "Also show private messages in the normal chat (All/Private). Only applies when 'Split friends private chat' is off in the game settings",
+		position = 5
+	)
+	default boolean showInNormalChat()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "flashUnread",
+		name = "Flash unread tabs",
+		description = "Make a tab flash until you have read the new messages in it",
+		position = 6
+	)
+	default boolean flashUnread()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "showTimestamps",
+		name = "Show timestamps",
+		description = "Show the time of each message",
+		position = 7
+	)
+	default boolean showTimestamps()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "historyLimit",
+		name = "Messages per player",
+		description = "How many messages to keep per conversation in the saved history. The newest 500 are always kept in memory; older ones can be loaded in the side panel",
+		position = 8
+	)
+	default HistoryLimit historyLimit()
+	{
+		return HistoryLimit.UNLIMITED;
+	}
+
+	@ConfigItem(
+		keyName = "tabTextColor",
+		name = "Tab text",
+		description = "Color of the names on the tabs",
+		position = 1,
+		section = colorSection
+	)
+	default Color tabTextColor()
+	{
+		return new Color(0x00FFFF);
+	}
+
+	@ConfigItem(
+		keyName = "pmTextColor",
+		name = "Message text",
+		description = "Color of the message text. Leave empty to use the game's private message color",
+		position = 2,
+		section = colorSection
+	)
+	Color pmTextColor();
+
+	@ConfigItem(
+		keyName = "theirNameColor",
+		name = "Their name",
+		description = "Color of the other player's name. Leave empty to use the game's color",
+		position = 3,
+		section = colorSection
+	)
+	Color theirNameColor();
+
+	@ConfigItem(
+		keyName = "yourNameColor",
+		name = "Your name",
+		description = "Color of your own name. Leave empty to use the game's color",
+		position = 4,
+		section = colorSection
+	)
+	Color yourNameColor();
+
+	@Alpha
+	@ConfigItem(
+		keyName = "tabFlashColor",
+		name = "Flash",
+		description = "Color an unread tab pulses with. Lower the alpha for a softer pulse",
+		position = 5,
+		section = colorSection
+	)
+	default Color flashColor()
+	{
+		return new Color(0, 255, 255, 190);
+	}
+
+	@Alpha
+	@ConfigItem(
+		keyName = "chatboxBackground",
+		name = "Chatbox background",
+		description = "Extra background behind a conversation in the chatbox. Fully transparent keeps the game's own chatbox background; set it if you use a transparent chatbox",
+		position = 6,
+		section = colorSection
+	)
+	default Color chatboxBackground()
+	{
+		return new Color(0, 0, 0, 0);
+	}
+
+	@Alpha
+	@ConfigItem(
+		keyName = "windowBackground",
+		name = "Window background",
+		description = "Background of the separate PM window",
+		position = 7,
+		section = colorSection
+	)
+	default Color windowBackground()
+	{
+		return new Color(30, 27, 22, 235);
+	}
+}
