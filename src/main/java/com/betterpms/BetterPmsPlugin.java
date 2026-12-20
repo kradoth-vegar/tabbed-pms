@@ -32,7 +32,6 @@ import net.runelite.api.Friend;
 import net.runelite.api.FriendContainer;
 import net.runelite.api.GameState;
 import net.runelite.api.MenuAction;
-import net.runelite.api.MenuEntry;
 import net.runelite.api.events.MenuOpened;
 import net.runelite.client.game.WorldService;
 import net.runelite.client.util.WorldUtil;
@@ -874,17 +873,7 @@ public class BetterPmsPlugin extends Plugin implements KeyListener
 		String name = c.getDisplayName();
 		String target = "<col=ff9040>" + name + "</col>";
 
-		// Only our options over a tab, plus the game's Cancel
-		List<MenuEntry> entries = new ArrayList<>();
-		for (MenuEntry entry : client.getMenuEntries())
-		{
-			if (entry.getType() == MenuAction.CANCEL)
-			{
-				entries.add(entry);
-			}
-		}
-		client.setMenuEntries(entries.toArray(new MenuEntry[0]));
-
+		// Our options go on top; the game's own entries stay in the menu below them
 		// Entries are added bottom-up: the last one created ends up on top
 		client.createMenuEntry(-1)
 			.setOption("Close")
