@@ -10,11 +10,13 @@ import lombok.Value;
 @Value
 class TabHit
 {
+	static final int LOCK = 2;
+
 	@Nullable
 	Conversation conversation;
 	Rectangle tab;
 	@Nullable
 	Rectangle close;
-	/** -1 / +1 for the scroll arrows shown when there are more tabs than fit; 0 for a tab. */
+	/** -1 / +1 for the scroll arrows shown when there are more tabs than fit; LOCK for the lock button; 0 for a tab. */
 	int arrow;
 }

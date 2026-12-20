@@ -149,7 +149,9 @@ class PmWindowOverlay extends Overlay implements TabSurface
 		windowBounds = new Rectangle(offset.x, offset.y, size.width, size.height);
 
 		// A grip in the bottom-right corner to resize the window by dragging it
-		Rectangle grip = new Rectangle(size.width - GRIP - 1, size.height - GRIP - 1, GRIP, GRIP);
+		// Just left of the scrollbar, which is drawn 5 px in from the message area's right edge
+		int scrollbarX = area.x + area.width - 5;
+		Rectangle grip = new Rectangle(scrollbarX - GRIP - 1, size.height - GRIP - 1, GRIP, GRIP);
 		boolean gripHover = grip.contains(mouse) || resizeStart != null;
 		g.setColor(gripHover ? new Color(255, 255, 255, 200) : new Color(200, 190, 170, 140));
 		for (int i = 3; i <= GRIP - 2; i += 3)

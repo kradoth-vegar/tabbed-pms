@@ -278,6 +278,42 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		}
 	};
 
+	private volatile boolean unlockKeyHeld;
+
+	private final net.runelite.client.util.HotkeyListener unlockKey = new net.runelite.client.util.HotkeyListener(() -> config.unlockHotkey())
+	{
+		@Override
+		public void hotkeyPressed()
+		{
+			unlockKeyHeld = true;
+		}
+
+		@Override
+		public void hotkeyReleased()
+		{
+			unlockKeyHeld = false;
+		}
+	};
+
+	/** Whether clicks on the tabs should go to the game instead. */
+	private boolean tabsLocked()
+	{
+		switch (config.tabLock())
+		{
+			case BUTTON:
+				return config.tabsLocked();
+			case HOTKEY:
+				return !unlockKeyHeld;
+			default:
+				return false;
+		}
+	}
+
+	private void toggleLock()
+	{
+		configManager.setConfiguration(TabbedPmsConfig.GROUP, "tabsLockEngaged", !config.tabsLocked());
+	}
+
 	private final net.runelite.client.util.HotkeyListener namesKey = new net.runelite.client.util.HotkeyListener(() -> config.namesHotkey())
 	{
 		@Override
@@ -308,6 +344,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		keyManager.registerKeyListener(this);
 		keyManager.registerKeyListener(notesKey);
 		keyManager.registerKeyListener(namesKey);
+		keyManager.registerKeyListener(unlockKey);
 		mouseManager.registerMouseListener(mouseListener);
 		mouseManager.registerMouseWheelListener(wheelListener);
 
@@ -352,6 +389,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		keyManager.unregisterKeyListener(this);
 		keyManager.unregisterKeyListener(notesKey);
 		keyManager.unregisterKeyListener(namesKey);
+		keyManager.unregisterKeyListener(unlockKey);
 		mouseManager.unregisterMouseListener(mouseListener);
 		mouseManager.unregisterMouseWheelListener(wheelListener);
 		clientToolbar.removeNavigation(navButton);
@@ -652,8 +690,48 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	 * Shows the player's note from RuneLite's Friend Notes plugin while Shift is held over a tab.
 	 * Called from the overlays' render (client thread), with hit boxes in canvas coordinates.
 	 */
+	private long lockHoverSince;
+	private TabHit lockHovered;
+
+	/** After hovering the lock stone for a second, explain what it does. */
+	private void showLockTooltip(List<TabHit> hits)
+	{
+		net.runelite.api.Point m = client.getMouseCanvasPosition();
+		Point mouse = new Point(m.getX(), m.getY());
+		TabHit lock = null;
+		for (TabHit hit : hits)
+		{
+			if (hit.getArrow() == TabHit.LOCK && hit.getTab().contains(mouse))
+			{
+				lock = hit;
+			}
+		}
+		boolean anyLock = hits.stream().anyMatch(h -> h.getArrow() == TabHit.LOCK);
+		if (lock == null)
+		{
+			if (anyLock)
+			{
+				lockHovered = null;
+			}
+			return;
+		}
+		long now = System.currentTimeMillis();
+		if (lockHovered == null || !lockHovered.getTab().equals(lock.getTab()))
+		{
+			lockHovered = lock;
+			lockHoverSince = now;
+		}
+		if (now - lockHoverSince >= 1000)
+		{
+			tooltipManager.add(new net.runelite.client.ui.overlay.tooltip.Tooltip(tabsLocked()
+				? "Unlock PM tabs<br>Locked tabs ignore clicks, so you don't open them by accident"
+				: "Lock PM tabs<br>Locked tabs ignore clicks, so you don't open them by accident"));
+		}
+	}
+
 	void showNoteTooltip(List<TabHit> hits)
 	{
+		showLockTooltip(hits);
 		boolean notes = notesKeyHeld;
 		boolean names = namesKeyHeld;
 		if (!notes && !names)
@@ -892,7 +970,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	{
 		net.runelite.api.Point m = client.getMouseCanvasPosition();
 		TabHit hit = tabAt(new Point(m.getX(), m.getY()));
-		if (hit == null || hit.getConversation() == null || hit.getArrow() != 0)
+		if (hit == null || hit.getConversation() == null || hit.getArrow() != 0 || tabsLocked())
 		{
 			return;
 		}
@@ -1195,28 +1273,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	void setPanelVisible(boolean visible)
 	{
 		panelVisible = visible;
-		if (visible)
-		{
-			markPanelSelectionRead();
-		}
 		panelDirty = true;
-	}
-
-	private void markPanelSelectionRead()
-	{
-		String key = panelSelectedKey;
-		if (key == null)
-		{
-			return;
-		}
-		synchronized (this)
-		{
-			Conversation c = conversations.get(key);
-			if (c != null)
-			{
-				c.setUnread(0);
-			}
-		}
 	}
 
 	/** Called from the panel (EDT). Null goes back to the list. */
@@ -1230,9 +1287,8 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 				Conversation c = conversations.get(key);
 				if (c != null)
 				{
-					// Reading it in the panel marks it read and makes Tab reply to this player,
-					// without opening a tab above the chat
-					c.setUnread(0);
+					// Makes Tab reply to this player, without opening a tab above the chat.
+					// Reading it in the panel doesn't mark the tab read; that's left to the tab itself.
 					panelReplyName = c.getDisplayName();
 					panelSelectedAt = System.nanoTime();
 				}
@@ -1391,6 +1447,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	@Subscribe
 	public void onBeforeRender(BeforeRender event)
 	{
+		renderer.setTabsLocked(tabsLocked());
 		if (client.getGameState() != GameState.LOGGED_IN)
 		{
 			return;
@@ -1753,12 +1810,11 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			activate(conversation);
 		}
 
-		boolean readInPanel = panelVisible && Text.standardize(name).equals(panelSelectedKey);
 		if (conversation == active)
 		{
 			scrollOffset = 0;
 		}
-		else if (!message.isOutgoing() && !readInPanel)
+		else if (!message.isOutgoing())
 		{
 			conversation.setUnread(conversation.getUnread() + 1);
 		}
@@ -1942,6 +1998,15 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 					continue;
 				}
 
+				if (hit.getArrow() == TabHit.LOCK)
+				{
+					if (SwingUtilities.isLeftMouseButton(e))
+					{
+						toggleLock();
+					}
+					e.consume();
+					return e;
+				}
 				if (hit.getArrow() != 0)
 				{
 					if (SwingUtilities.isLeftMouseButton(e))
@@ -1949,6 +2014,11 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 						surface.scrollTabs(hit.getArrow());
 					}
 					e.consume();
+					return e;
+				}
+				if (tabsLocked())
+				{
+					// Locked: the click goes to the game, as if the tab wasn't there
 					return e;
 				}
 
@@ -1976,7 +2046,9 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	private MouseEvent consumeIfOverUs(MouseEvent e)
 	{
 		TabHit under = tabAt(e.getPoint());
-		if (e.isAltDown() || (SwingUtilities.isRightMouseButton(e) && under != null && under.getArrow() == 0 && under.getConversation() != null))
+		boolean onTab = under != null && under.getArrow() == 0;
+		if (e.isAltDown() || (onTab && tabsLocked())
+			|| (SwingUtilities.isRightMouseButton(e) && onTab && under.getConversation() != null))
 		{
 			return e;
 		}

@@ -14,6 +14,50 @@ public interface TabbedPmsConfig extends Config
 	String GROUP = "tabbedpms";
 
 	@ConfigSection(
+		name = "Tab lock",
+		description = "Stop the tabs from catching clicks meant for the game, e.g. in combat",
+		position = 14
+	)
+	String lockSection = "lock";
+
+	@ConfigItem(
+		keyName = "tabLock",
+		name = "Tab lock",
+		description = "Lock button: a lock stone right of the tabs turns clicking on the tabs on and off. "
+			+ "Hold hotkey: the tabs only take clicks while the hotkey is held. "
+			+ "While locked, clicks on the tabs go to the game",
+		position = 1,
+		section = lockSection
+	)
+	default TabLock tabLock()
+	{
+		return TabLock.BUTTON;
+	}
+
+	@ConfigItem(
+		keyName = "unlockHotkey",
+		name = "Unlock hotkey",
+		description = "With 'Hold hotkey', hold this to click the tabs",
+		position = 2,
+		section = lockSection
+	)
+	default Keybind unlockHotkey()
+	{
+		return Keybind.CTRL;
+	}
+
+	@ConfigItem(
+		keyName = "tabsLockEngaged",
+		name = "",
+		description = "",
+		hidden = true
+	)
+	default boolean tabsLocked()
+	{
+		return false;
+	}
+
+	@ConfigSection(
 		name = "Hover info",
 		description = "Hold a key while hovering a tab to see more about the player",
 		position = 15

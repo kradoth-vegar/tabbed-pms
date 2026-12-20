@@ -182,6 +182,11 @@ class PmRenderer
 	 * @param withAll whether to draw an "All" tab first (the separate window has one)
 	 */
 	private static final int ARROW_WIDTH = 16;
+	private static final int LOCK_WIDTH = 20;
+
+	/** Whether the tabs currently ignore clicks (set by the plugin). */
+	@lombok.Setter
+	private volatile boolean tabsLocked;
 
 	List<TabHit> drawTabs(Graphics2D g, List<Conversation> tabs, @Nullable Conversation active, boolean withAll,
 		int x, int y, int maxWidth, int height, Point mouse, Point offset, TabPager pager)
@@ -202,8 +207,10 @@ class PmRenderer
 
 		// Page through the tabs when there are more than allowed, or they don't fit
 		int maxVisible = Math.max(1, config.maxVisibleTabs());
-		boolean paging = n > maxVisible || allWidth + total > maxWidth;
-		int available = maxWidth - allWidth - (paging ? 2 * (ARROW_WIDTH + tabGap) : 0);
+		boolean lockButton = config.tabLock() == TabLock.BUTTON;
+		int lockSpace = lockButton ? LOCK_WIDTH + tabGap : 0;
+		boolean paging = n > maxVisible || allWidth + total + lockSpace > maxWidth;
+		int available = maxWidth - allWidth - lockSpace - (paging ? 2 * (ARROW_WIDTH + tabGap) : 0);
 
 		int first = paging ? Math.max(0, Math.min(pager.first, n - 1)) : 0;
 		int activeIndex = active != null ? tabs.indexOf(active) : -1;
@@ -274,8 +281,50 @@ class PmRenderer
 			Rectangle right = new Rectangle(tx, y, ARROW_WIDTH, height);
 			drawArrow(g, sprite, right, 1, first + count < n, hiddenUnreadRight, right.contains(mouse));
 			hits.add(new TabHit(null, translate(right, offset), null, 1));
+			tx += ARROW_WIDTH + tabGap;
+		}
+
+		if (lockButton)
+		{
+			// Always the last stone, right of the tabs and the arrow
+			Rectangle lock = new Rectangle(tx, y, LOCK_WIDTH, height);
+			drawLock(g, sprite, lock, tabsLocked, lock.contains(mouse));
+			hits.add(new TabHit(null, translate(lock, offset), null, TabHit.LOCK));
 		}
 		return hits;
+	}
+
+	/** A stone with a padlock, closed while the tabs are locked. */
+	private void drawLock(Graphics2D g, @Nullable BufferedImage sprite, Rectangle r, boolean locked, boolean hover)
+	{
+		drawStone(g, sprite, r);
+		if (hover)
+		{
+			drawHighlight(g, sprite, r, 25);
+		}
+		Color color = locked ? config.tabTextColor() : new Color(160, 150, 135);
+		int cx = r.x + r.width / 2;
+		int bodyW = 9;
+		int bodyH = 7;
+		int bodyX = cx - bodyW / 2;
+		int bodyY = r.y + r.height / 2 - 1;
+		// Shackle: closed sits on the body, open is lifted and shifted to the side
+		int shackleX = locked ? bodyX + 1 : bodyX + 3;
+		int shackleY = locked ? bodyY - 5 : bodyY - 7;
+		for (int pass = 0; pass < 2; pass++)
+		{
+			int d = pass == 0 ? 1 : 0;
+			g.setColor(pass == 0 ? Color.BLACK : color);
+			g.setStroke(new java.awt.BasicStroke(2f));
+			g.drawArc(shackleX + d, shackleY + d, bodyW - 3, 10, 0, 180);
+			if (locked)
+			{
+				g.drawLine(shackleX + d, shackleY + 5 + d, shackleX + d, bodyY + d);
+			}
+			g.drawLine(shackleX + bodyW - 3 + d, shackleY + 5 + d, shackleX + bodyW - 3 + d, bodyY + d);
+			g.setStroke(new java.awt.BasicStroke(1f));
+			g.fillRect(bodyX + d, bodyY + d, bodyW, bodyH);
+		}
 	}
 
 	private int tabWidth(FontMetrics fm, @Nullable Conversation c)
@@ -312,7 +361,7 @@ class PmRenderer
 		Rectangle tab = new Rectangle(x, y, width, height);
 		Rectangle close = c == null ? null
 			: new Rectangle(tab.x + tab.width - CLOSE_SIZE - 5, tab.y + (height - CLOSE_SIZE) / 2, CLOSE_SIZE, CLOSE_SIZE);
-		boolean hover = tab.contains(mouse);
+		boolean hover = tab.contains(mouse) && !tabsLocked;
 
 		drawStone(g, sprite, tab);
 		if (c != null && c.getUnread() > 0 && config.flashUnread())
