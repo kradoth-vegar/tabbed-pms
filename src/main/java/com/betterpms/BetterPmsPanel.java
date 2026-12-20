@@ -615,12 +615,6 @@ class BetterPmsPanel extends PluginPanel
 			close.addActionListener(e -> plugin.closeTab(s.getKey()));
 			menu.add(close);
 		}
-		if (s.getWorld() > 0 && state != null && s.getWorld() != state.getOwnWorld())
-		{
-			JMenuItem hop = new JMenuItem("Hop to World " + s.getWorld());
-			hop.addActionListener(e -> plugin.hopToFriend(s.getName()));
-			menu.add(hop);
-		}
 		JMenuItem delete = new JMenuItem("Delete conversation");
 		delete.addActionListener(e ->
 		{

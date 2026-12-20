@@ -33,11 +33,6 @@ import net.runelite.api.FriendContainer;
 import net.runelite.api.GameState;
 import net.runelite.api.MenuAction;
 import net.runelite.api.events.MenuOpened;
-import net.runelite.client.game.WorldService;
-import net.runelite.client.util.WorldUtil;
-import net.runelite.http.api.worlds.World;
-import net.runelite.http.api.worlds.WorldResult;
-import net.runelite.http.api.worlds.WorldType;
 import net.runelite.api.ScriptID;
 import net.runelite.api.events.BeforeRender;
 import net.runelite.api.events.ChatMessage;
@@ -126,9 +121,6 @@ public class BetterPmsPlugin extends Plugin implements KeyListener
 	private ScheduledExecutorService executor;
 
 	@Inject
-	private WorldService worldService;
-
-	@Inject
 	private ConfigManager configManager;
 
 	@Inject
@@ -215,10 +207,6 @@ public class BetterPmsPlugin extends Plugin implements KeyListener
 	@Getter
 	private volatile ChatLayout chatLayout;
 
-	// World hopping, done the same way as RuneLite's World Hopper (client thread)
-	private static final int HOP_MAX_ATTEMPTS = 3;
-	private net.runelite.api.World hopTarget;
-	private int hopAttempts;
 	/** widget id -> {naturalX, naturalY, parentWidth, parentHeight, height, appliedShift} */
 	private final Map<Integer, int[]> shifted = new HashMap<>();
 
@@ -393,12 +381,6 @@ public class BetterPmsPlugin extends Plugin implements KeyListener
 	@Subscribe
 	public void onChatMessage(ChatMessage event)
 	{
-		if (event.getType() == ChatMessageType.GAMEMESSAGE
-			&& "Please finish what you're doing before using the World Switcher.".equals(event.getMessage()))
-		{
-			hopTarget = null;
-		}
-
 		final boolean outgoing;
 		switch (event.getType())
 		{
@@ -583,7 +565,6 @@ public class BetterPmsPlugin extends Plugin implements KeyListener
 	@Subscribe
 	public void onGameTick(GameTick tick)
 	{
-		tickHop();
 
 		// Friends' worlds change without an event we can rely on, so refresh now and then
 		if (++ticksSinceFriendRefresh >= 5)
@@ -842,7 +823,7 @@ public class BetterPmsPlugin extends Plugin implements KeyListener
 		}
 	}
 
-	// ------------------------------------------------------------------ tab right-click menu & world hop
+	// ------------------------------------------------------------------ tab right-click menu
 
 	private TabHit tabAt(Point p)
 	{
@@ -881,16 +862,6 @@ public class BetterPmsPlugin extends Plugin implements KeyListener
 			.setType(MenuAction.RUNELITE)
 			.onClick(e -> closeTab(c));
 
-		int world = hopWorldFor(name);
-		if (world > 0)
-		{
-			client.createMenuEntry(-1)
-				.setOption("Hop to World " + world)
-				.setTarget(target)
-				.setType(MenuAction.RUNELITE)
-				.onClick(e -> hop(world));
-		}
-
 		client.createMenuEntry(-1)
 			.setOption("Message")
 			.setTarget(target)
@@ -900,94 +871,6 @@ public class BetterPmsPlugin extends Plugin implements KeyListener
 				openAndActivate(name);
 				openPmInterface(name);
 			});
-	}
-
-	/**
-	 * The world a friend is on, if we can and may hop there; otherwise 0. Client thread.
-	 */
-	int hopWorldFor(String name)
-	{
-		FriendContainer friends = client.getFriendContainer();
-		Friend friend = friends != null ? friends.findByName(name) : null;
-		if (friend == null || friend.getWorld() <= 0 || friend.getWorld() == client.getWorld())
-		{
-			return 0;
-		}
-
-		WorldResult worlds = worldService.getWorlds();
-		if (worlds == null)
-		{
-			return 0;
-		}
-		World current = worlds.findWorld(client.getWorld());
-		World target = worlds.findWorld(friend.getWorld());
-		if (current == null || target == null
-			|| (!current.getTypes().contains(WorldType.PVP) && target.getTypes().contains(WorldType.PVP)))
-		{
-			// Like the World Hopper, never offer a hop from a normal world into a PvP world
-			return 0;
-		}
-		return friend.getWorld();
-	}
-
-	/** Called from the side panel (EDT). */
-	void hopToFriend(String name)
-	{
-		clientThread.invoke(() ->
-		{
-			int world = hopWorldFor(name);
-			if (world > 0)
-			{
-				hop(world);
-			}
-		});
-	}
-
-	private void hop(int worldId)
-	{
-		WorldResult worlds = worldService.getWorlds();
-		World world = worlds != null ? worlds.findWorld(worldId) : null;
-		if (world == null)
-		{
-			return;
-		}
-
-		net.runelite.api.World rsWorld = client.createWorld();
-		rsWorld.setActivity(world.getActivity());
-		rsWorld.setAddress(world.getAddress());
-		rsWorld.setId(world.getId());
-		rsWorld.setPlayerCount(world.getPlayers());
-		rsWorld.setLocation(world.getRegion().getId());
-		rsWorld.setTypes(WorldUtil.toWorldTypes(world.getTypes()));
-
-		if (client.getGameState() == GameState.LOGIN_SCREEN)
-		{
-			client.changeWorld(rsWorld);
-			return;
-		}
-		hopTarget = rsWorld;
-		hopAttempts = 0;
-	}
-
-	private void tickHop()
-	{
-		if (hopTarget == null)
-		{
-			return;
-		}
-		if (client.getWidget(InterfaceID.Worldswitcher.BUTTONS) == null)
-		{
-			client.openWorldHopper();
-			if (++hopAttempts >= HOP_MAX_ATTEMPTS)
-			{
-				hopTarget = null;
-			}
-		}
-		else
-		{
-			client.hopToWorld(hopTarget);
-			hopTarget = null;
-		}
 	}
 
 	// ------------------------------------------------------------------ history (client thread)

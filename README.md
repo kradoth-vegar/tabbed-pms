@@ -21,6 +21,6 @@ conversation shown on its own.
   capped. Nothing is sent anywhere.
 - **Hover info:** hold Shift over a tab for the player's note (from the Friend Notes plugin) and Ctrl
   for their previous names. Both keys can be changed.
-- **Right-click a tab** to message the player, hop to their world or close the tab.
+- **Right-click a tab** to message the player or close the tab.
 - Hide the game's split private chat, and choose whether PMs also show in the normal chat.
 - Colours for names, message text, tab text, flashing and the hover box.
