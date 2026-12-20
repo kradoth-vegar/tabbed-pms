@@ -85,7 +85,7 @@ class PmWindowOverlay extends Overlay implements TabSurface
 	@Override
 	public Dimension render(Graphics2D g)
 	{
-		if (!config.separateWindow())
+		if (!config.separateWindow() || !config.showTabs())
 		{
 			tabHits = Collections.emptyList();
 			historyBounds = null;

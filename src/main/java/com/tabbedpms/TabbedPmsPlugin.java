@@ -539,7 +539,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	@Subscribe
 	public void onScriptCallbackEvent(ScriptCallbackEvent event)
 	{
-		if (!"chatFilterCheck".equals(event.getEventName()) || config.showInNormalChat())
+		if (!"chatFilterCheck".equals(event.getEventName()) || config.showInNormalChat() || !config.showTabs())
 		{
 			return;
 		}
@@ -562,7 +562,8 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	@Subscribe
 	public void onConfigChanged(ConfigChanged event)
 	{
-		if (TabbedPmsConfig.GROUP.equals(event.getGroup()) && "showInNormalChat".equals(event.getKey()))
+		if (TabbedPmsConfig.GROUP.equals(event.getGroup())
+			&& ("showInNormalChat".equals(event.getKey()) || "showTabs".equals(event.getKey())))
 		{
 			clientThread.invoke(client::refreshChat);
 		}
@@ -1384,7 +1385,9 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			return;
 		}
 
-		setHidden(InterfaceID.PmChat.CONTAINER, config.hideSplitPms());
+		// With the tabs off the chat is left exactly as the game shows it
+		boolean hideSplit = config.hideSplitPms() && config.showTabs();
+		setHidden(InterfaceID.PmChat.CONTAINER, hideSplit);
 
 		Widget chatArea = client.getWidget(InterfaceID.Chatbox.CHATAREA);
 		boolean chatOpen = chatArea != null && !chatArea.isHidden();
@@ -1401,12 +1404,12 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 				}
 			}
 		}
-		boolean tabsInChatbox = !config.separateWindow() && hasOpenTabs();
+		boolean tabsInChatbox = config.showTabs() && !config.separateWindow() && hasOpenTabs();
 
 		// Move the broadcast/news box and split PMs up so the tabs don't cover them
 		int shift = tabsInChatbox ? renderer.tabHeight() : 0;
 		shift(InterfaceID.Chatbox.CHATCRM, shift);
-		shift(InterfaceID.PmChat.CONTAINER, config.hideSplitPms() ? 0 : shift);
+		shift(InterfaceID.PmChat.CONTAINER, hideSplit ? 0 : shift);
 
 		measureChatLayout();
 		ChatLayout measured = chatLayout;
@@ -1790,7 +1793,8 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 
 	synchronized Conversation getActive()
 	{
-		return active;
+		// With the tabs turned off no conversation is shown, so Tab only replies to the panel's pick
+		return config.showTabs() ? active : null;
 	}
 
 	synchronized int getScrollOffset()

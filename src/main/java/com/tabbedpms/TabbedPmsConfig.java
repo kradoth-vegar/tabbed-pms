@@ -89,6 +89,17 @@ public interface TabbedPmsConfig extends Config
 	String colorSection = "colors";
 
 	@ConfigItem(
+		keyName = "showTabs",
+		name = "Show PM tabs",
+		description = "Show the PM tabs above the chatbox (or in their own window). Turn off to only use the saved history in the side panel",
+		position = 0
+	)
+	default boolean showTabs()
+	{
+		return true;
+	}
+
+	@ConfigItem(
 		keyName = "separateWindow",
 		name = "Separate PM window",
 		description = "Show the PM tabs in their own window instead of above the chatbox. Hold Alt to move the window, and drag its edges with Alt held to resize it",
