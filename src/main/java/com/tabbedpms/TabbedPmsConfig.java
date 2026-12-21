@@ -46,6 +46,30 @@ public interface TabbedPmsConfig extends Config
 		return Keybind.CTRL;
 	}
 
+	@ConfigItem(keyName = "windowX", name = "", description = "", hidden = true)
+	default int windowX()
+	{
+		return -1;
+	}
+
+	@ConfigItem(keyName = "windowY", name = "", description = "", hidden = true)
+	default int windowY()
+	{
+		return -1;
+	}
+
+	@ConfigItem(keyName = "windowWidth", name = "", description = "", hidden = true)
+	default int windowWidth()
+	{
+		return -1;
+	}
+
+	@ConfigItem(keyName = "windowHeight", name = "", description = "", hidden = true)
+	default int windowHeight()
+	{
+		return -1;
+	}
+
 	@ConfigItem(
 		keyName = "tabsLockEngaged",
 		name = "",
@@ -356,7 +380,7 @@ public interface TabbedPmsConfig extends Config
 
 	@Alpha
 	@ConfigItem(
-		keyName = "windowBorder",
+		keyName = "windowBorderColor",
 		name = "Window border",
 		description = "Border around the separate PM window. Set the alpha to 0 to hide it",
 		position = 8,
@@ -364,6 +388,6 @@ public interface TabbedPmsConfig extends Config
 	)
 	default Color windowBorder()
 	{
-		return new Color(15, 12, 9);
+		return new Color(15, 12, 9, 0);
 	}
 }

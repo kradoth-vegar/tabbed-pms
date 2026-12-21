@@ -216,7 +216,8 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		@Override
 		public MouseEvent mousePressed(MouseEvent e)
 		{
-			if (e.getButton() == MouseEvent.BUTTON1 && windowOverlay.startResize(e.getPoint()))
+			if (e.getButton() == MouseEvent.BUTTON1
+				&& ((e.isAltDown() && windowOverlay.startMove(e.getPoint())) || windowOverlay.startResize(e.getPoint())))
 			{
 				e.consume();
 				return e;
@@ -227,9 +228,8 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		@Override
 		public MouseEvent mouseReleased(MouseEvent e)
 		{
-			if (windowOverlay.endResize())
+			if (windowOverlay.endMove() | windowOverlay.endResize())
 			{
-				overlayManager.saveOverlay(windowOverlay);
 				e.consume();
 				return e;
 			}
@@ -244,7 +244,8 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		@Override
 		public MouseEvent mouseDragged(MouseEvent e)
 		{
-			if (windowOverlay.dragResize(e.getPoint()) || chatboxOverlay.scrollbarDrag(e.getPoint()))
+			if (windowOverlay.dragMove(e.getPoint()) || windowOverlay.dragResize(e.getPoint())
+				|| chatboxOverlay.scrollbarDrag(e.getPoint()))
 			{
 				e.consume();
 			}

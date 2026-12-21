@@ -39,19 +39,113 @@ class PmWindowOverlay extends Overlay implements TabSurface
 	private static final int GRIP = 12;
 	private Point resizeStart;
 	private Dimension resizeStartSize;
+	private Point moveStart;
+	private Point moveStartLocation;
+	/** Size and place while being dragged; otherwise they come from the config. */
+	private volatile Dimension dragSize;
+	private volatile Point dragLocation;
+
+	private final net.runelite.client.config.ConfigManager configManager;
 
 	@Inject
-	PmWindowOverlay(Client client, TabbedPmsPlugin plugin, TabbedPmsConfig config, PmRenderer renderer)
+	PmWindowOverlay(Client client, TabbedPmsPlugin plugin, TabbedPmsConfig config, PmRenderer renderer,
+		net.runelite.client.config.ConfigManager configManager)
 	{
 		this.client = client;
 		this.plugin = plugin;
 		this.config = config;
 		this.renderer = renderer;
-		setPosition(OverlayPosition.BOTTOM_LEFT);
-		setLayer(OverlayLayer.ABOVE_WIDGETS);
+		this.configManager = configManager;
+		// Under the game's interfaces, so the bank, shops and so on are never covered by the window.
+		// RuneLite draws an overlay it has moved above all interfaces, so the window places itself
+		// (Alt + drag to move, the grip to resize) and stays an unmoved, dynamic overlay.
+		setPosition(OverlayPosition.DYNAMIC);
+		setLayer(OverlayLayer.UNDER_WIDGETS);
 		setPriority(PRIORITY_HIGH);
-		setMovable(true);
-		setResizable(true);
+		setMovable(false);
+		setResizable(false);
+	}
+
+	private Dimension currentSize()
+	{
+		Dimension drag = dragSize;
+		if (drag != null)
+		{
+			return drag;
+		}
+		if (config.windowWidth() > 0 && config.windowHeight() > 0)
+		{
+			return new Dimension(config.windowWidth(), config.windowHeight());
+		}
+		// The size RuneLite kept from before the window placed itself
+		Dimension preferred = getPreferredSize();
+		return preferred != null ? preferred : DEFAULT_SIZE;
+	}
+
+	private Point currentLocation(Dimension size)
+	{
+		Point drag = dragLocation;
+		Point p;
+		if (drag != null)
+		{
+			p = drag;
+		}
+		else if (config.windowX() >= 0 && config.windowY() >= 0)
+		{
+			p = new Point(config.windowX(), config.windowY());
+		}
+		else if (getPreferredLocation() != null)
+		{
+			p = getPreferredLocation();
+		}
+		else
+		{
+			p = new Point(10, client.getCanvasHeight() - size.height - 200);
+		}
+		// Keep it on screen
+		int x = Math.max(0, Math.min(p.x, client.getCanvasWidth() - 40));
+		int y = Math.max(0, Math.min(p.y, client.getCanvasHeight() - 20));
+		return new Point(x, y);
+	}
+
+	/** Alt + press on the window starts moving it. @return true if it did */
+	synchronized boolean startMove(Point p)
+	{
+		Rectangle window = windowBounds;
+		if (window == null || !window.contains(p))
+		{
+			return false;
+		}
+		moveStart = p;
+		moveStartLocation = window.getLocation();
+		dragLocation = moveStartLocation;
+		return true;
+	}
+
+	synchronized boolean dragMove(Point p)
+	{
+		if (moveStart == null)
+		{
+			return false;
+		}
+		dragLocation = new Point(moveStartLocation.x + p.x - moveStart.x, moveStartLocation.y + p.y - moveStart.y);
+		return true;
+	}
+
+	synchronized boolean endMove()
+	{
+		if (moveStart == null)
+		{
+			return false;
+		}
+		Rectangle window = windowBounds;
+		Point at = window != null ? window.getLocation() : dragLocation;
+		configManager.setConfiguration(TabbedPmsConfig.GROUP, "windowX", at.x);
+		configManager.setConfiguration(TabbedPmsConfig.GROUP, "windowY", at.y);
+		moveStart = null;
+		moveStartLocation = null;
+		dragLocation = null;
+		return true;
 	}
 
 	@Override
@@ -104,11 +198,33 @@ class PmWindowOverlay extends Overlay implements TabSurface
 			gripBounds = null;
 			return null;
 		}
+		Dimension stored = currentSize();
+		Point location = currentLocation(stored);
+		g.translate(location.x, location.y);
+		try
+		{
+			drawWindow(g, location, stored);
+		}
+		finally
+		{
+			g.translate(-location.x, -location.y);
+		}
+		// A dynamic overlay: it draws where it likes and RuneLite doesn't move it
+		return null;
+	}
 
-		Dimension preferred = getPreferredSize();
-		Dimension size = preferred != null
-			? new Dimension(Math.max(MIN_WIDTH, preferred.width), Math.max(MIN_HEIGHT, preferred.height))
-			: DEFAULT_SIZE;
+	private void drawWindow(Graphics2D g, Point location, Dimension stored)
+	{
+		if (!config.separateWindow() || !config.showTabs())
+		{
+			tabHits = Collections.emptyList();
+			historyBounds = null;
+			windowBounds = null;
+			gripBounds = null;
+			return;
+		}
+
+		Dimension size = new Dimension(Math.max(MIN_WIDTH, stored.width), Math.max(MIN_HEIGHT, stored.height));
 
 		int tabHeight = renderer.tabHeight();
 		boolean minimized = plugin.isWindowMinimized();
@@ -117,8 +233,8 @@ class PmWindowOverlay extends Overlay implements TabSurface
 			size = new Dimension(size.width, tabHeight + PAD * 2);
 		}
 
-		// Graphics are already translated to the overlay's position; hit boxes need canvas coordinates
-		Point offset = getBounds().getLocation();
+		// Graphics are translated to the window's position; hit boxes need canvas coordinates
+		Point offset = location;
 		net.runelite.api.Point m = client.getMouseCanvasPosition();
 		Point mouse = new Point(m.getX() - offset.x, m.getY() - offset.y);
 
@@ -137,8 +253,8 @@ class PmWindowOverlay extends Overlay implements TabSurface
 		}
 
 		Conversation active = plugin.getActive();
-		tabHits = renderer.drawTabs(g, plugin.getOpenTabs(), active, true,
-			PAD, PAD, size.width - PAD * 2, tabHeight, mouse, offset, pager);
+		tabHits = InterfaceCover.uncovered(client, renderer.drawTabs(g, plugin.getOpenTabs(), active, true,
+			PAD, PAD, size.width - PAD * 2, tabHeight, mouse, offset, pager));
 		plugin.showNoteTooltip(tabHits);
 
 		windowBounds = new Rectangle(offset.x, offset.y, size.width, size.height);
@@ -146,7 +262,7 @@ class PmWindowOverlay extends Overlay implements TabSurface
 		{
 			historyBounds = null;
 			gripBounds = null;
-			return size;
+			return;
 		}
 
 		Rectangle area = new Rectangle(PAD, boxTop + PAD, size.width - PAD * 2, size.height - boxTop - PAD * 2);
@@ -171,7 +287,7 @@ class PmWindowOverlay extends Overlay implements TabSurface
 			g.drawLine(grip.x + GRIP - 2, grip.y + i, grip.x + i, grip.y + GRIP - 2);
 		}
 		gripBounds = new Rectangle(grip.x + offset.x, grip.y + offset.y, GRIP, GRIP);
-		return size;
+		return;
 	}
 
 	/** @return true if the press was on the resize grip */
@@ -197,7 +313,7 @@ class PmWindowOverlay extends Overlay implements TabSurface
 		}
 		int w = Math.max(MIN_WIDTH, resizeStartSize.width + p.x - resizeStart.x);
 		int h = Math.max(MIN_HEIGHT, resizeStartSize.height + p.y - resizeStart.y);
-		setPreferredSize(new Dimension(w, h));
+		dragSize = new Dimension(w, h);
 		return true;
 	}
 
@@ -208,8 +324,15 @@ class PmWindowOverlay extends Overlay implements TabSurface
 		{
 			return false;
 		}
+		Dimension size = dragSize;
+		if (size != null)
+		{
+			configManager.setConfiguration(TabbedPmsConfig.GROUP, "windowWidth", size.width);
+			configManager.setConfiguration(TabbedPmsConfig.GROUP, "windowHeight", size.height);
+		}
 		resizeStart = null;
 		resizeStartSize = null;
+		dragSize = null;
 		return true;
 	}
 }
