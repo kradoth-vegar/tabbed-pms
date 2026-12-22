@@ -652,6 +652,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	public void onClientTick(ClientTick tick)
 	{
 		checkPendingCommands(false);
+		markShownRead();
 		Widget mesLayer = client.getWidget(InterfaceID.Chatbox.MES_LAYER);
 		inputDialogOpen = mesLayer != null && !mesLayer.isHidden();
 
@@ -1862,9 +1863,36 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		{
 			scrollOffset = 0;
 		}
-		else if (!message.isOutgoing())
+		// The open tab only counts as read while its conversation is actually on screen: not while the
+		// PM window is minimized or the chatbox is closed
+		if (!message.isOutgoing() && !isShowing(conversation))
 		{
 			conversation.setUnread(conversation.getUnread() + 1);
+		}
+	}
+
+	/** Whether this conversation is on screen right now. */
+	private synchronized boolean isShowing(Conversation conversation)
+	{
+		if (conversation != active || !config.showTabs())
+		{
+			return false;
+		}
+		return config.separateWindow() ? !windowMinimized : conversationInChatbox;
+	}
+
+	/** Once the open conversation is on screen again, what it shows has been read. */
+	private void markShownRead()
+	{
+		Conversation shown;
+		synchronized (this)
+		{
+			shown = active;
+		}
+		if (shown != null && shown.getUnread() > 0 && isShowing(shown))
+		{
+			shown.setUnread(0);
+			panelDirty = true;
 		}
 	}
 
