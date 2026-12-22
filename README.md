@@ -41,6 +41,10 @@ Unread messages make a tab pulse and show a count:
 
 ![Unread tab](docs/unread.png)
 
+Right-click a name for the game's name menu, with the options other plugins add:
+
+![Right-click menu](docs/right-click.png)
+
 The transparent chatbox:
 
 ![Transparent chatbox](docs/transparent.png)
