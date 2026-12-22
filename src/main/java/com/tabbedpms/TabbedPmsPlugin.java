@@ -99,6 +99,9 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	private ChatboxTabsOverlay chatboxOverlay;
 
 	@Inject
+	private TabMenuWidgets tabMenuWidgets;
+
+	@Inject
 	private PmWindowOverlay windowOverlay;
 
 	@Inject
@@ -340,6 +343,11 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	protected void startUp()
 	{
 		renderer.setIconLookup(this::iconOf);
+		chatWidgets.setOnMessage(name ->
+		{
+			openAndActivate(name);
+			openPmInterface(name);
+		});
 		overlayManager.add(chatboxOverlay);
 		overlayManager.add(windowOverlay);
 		keyManager.registerKeyListener(this);
@@ -999,15 +1007,19 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			.setType(MenuAction.RUNELITE)
 			.onClick(e -> closeTab(c));
 
-		client.createMenuEntry(-1)
-			.setOption("Message")
-			.setTarget(target)
-			.setType(MenuAction.RUNELITE)
-			.onClick(e ->
-			{
-				openAndActivate(name);
-				openPmInterface(name);
-			});
+		if (!tabMenuWidgets.hasWidget(c))
+		{
+			// Normally the game's own "Message" option comes from the widget under the tab
+			client.createMenuEntry(-1)
+				.setOption("Message")
+				.setTarget(target)
+				.setType(MenuAction.RUNELITE)
+				.onClick(e ->
+				{
+					openAndActivate(name);
+					openPmInterface(name);
+				});
+		}
 	}
 
 	// ------------------------------------------------------------------ history (client thread)
@@ -1462,6 +1474,19 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	public void onBeforeRender(BeforeRender event)
 	{
 		renderer.setTabsLocked(tabsLocked());
+		// Give each tab above the chatbox the game's own menu for a player's name (not while locked)
+		if (config.showTabs() && !config.separateWindow() && !tabsLocked())
+		{
+			tabMenuWidgets.update(chatboxOverlay.getTabHits(), name ->
+			{
+				openAndActivate(name);
+				openPmInterface(name);
+			});
+		}
+		else
+		{
+			tabMenuWidgets.hideAll();
+		}
 		if (client.getGameState() != GameState.LOGGED_IN)
 		{
 			return;
@@ -1765,6 +1790,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	private void restoreWidgets()
 	{
 		chatWidgets.reset();
+		tabMenuWidgets.hideAll();
 		conversationDrawnByGame = false;
 		for (int id : new ArrayList<>(hiddenByUs))
 		{
@@ -1996,6 +2022,11 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 
 	private MouseEvent handleMousePress(MouseEvent e)
 	{
+		if (client.isMenuOpen())
+		{
+			// A right-click menu is open: the click picks an option in it, so let the game have it
+			return e;
+		}
 		if (e.isAltDown())
 		{
 			// Alt is used to move and resize overlays
@@ -2064,10 +2095,16 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 
 	private MouseEvent consumeIfOverUs(MouseEvent e)
 	{
+		if (client.isMenuOpen())
+		{
+			return e;
+		}
 		TabHit under = tabAt(e.getPoint());
 		boolean onTab = under != null && under.getArrow() != TabHit.LOCK;
 		if (e.isAltDown() || (onTab && tabsLocked())
-			|| (SwingUtilities.isRightMouseButton(e) && onTab && under.getConversation() != null))
+			|| (SwingUtilities.isRightMouseButton(e) && onTab && under.getConversation() != null)
+			// Right-clicks on the conversation lines the game draws go to the game, for its name menu
+			|| (SwingUtilities.isRightMouseButton(e) && conversationDrawnByGame && chatboxOverlay.isOverHistory(e.getPoint())))
 		{
 			return e;
 		}

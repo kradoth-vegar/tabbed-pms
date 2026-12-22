@@ -35,6 +35,9 @@ class ChatConversationWidgets
 	private Widget hintWidget;
 	private String lastSignature;
 	private String lastMode;
+	/** What to do when "Message" is chosen on a line from the other player. */
+	@lombok.Setter
+	private java.util.function.Consumer<String> onMessage;
 	private long rebuildAgainAt;
 
 	/** For the scrollbar: total lines, lines that fit, and how far up you can scroll. */
@@ -141,6 +144,7 @@ class ChatConversationWidgets
 			{
 				int index = totalLines - 1 - from - k;
 				String text;
+				boolean partnerLine = false;
 				if (k >= visibleLines)
 				{
 					text = null;
@@ -153,6 +157,11 @@ class ChatConversationWidgets
 				else
 				{
 					text = index >= 0 ? PmRenderer.toTaggedText(lines.get(index)) : null;
+					if (index >= 0)
+					{
+						String partnerLabel = conversation.getDisplayName() + ": ";
+						partnerLine = lines.get(index).stream().anyMatch(r -> r.getText().equals(partnerLabel));
+					}
 				}
 
 				if (text == null)
@@ -178,6 +187,22 @@ class ChatConversationWidgets
 				w.setOriginalWidth(width + 30);
 				w.setOriginalHeight(lineHeight);
 				w.setText(text);
+				// Lines from the other player get the game's menu for their name, like a chat line,
+				// so other plugins add their options (Hiscore lookup, notes, ...)
+				if (partnerLine && onMessage != null)
+				{
+					String name = conversation.getDisplayName();
+					w.setName("<col=ffffff>" + name + "</col>");
+					w.setAction(0, "Message");
+					w.setOnOpListener((net.runelite.api.widgets.JavaScriptCallback) ev -> onMessage.accept(name));
+					w.setHasListener(true);
+				}
+				else
+				{
+					w.setName("");
+					w.setAction(0, null);
+					w.setHasListener(false);
+				}
 				w.setHidden(false);
 				w.revalidate();
 			}
