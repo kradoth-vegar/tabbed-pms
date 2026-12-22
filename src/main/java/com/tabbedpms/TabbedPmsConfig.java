@@ -214,14 +214,15 @@ public interface TabbedPmsConfig extends Config
 	}
 
 	@ConfigItem(
-		keyName = "showSidePanel",
-		name = "Side panel",
-		description = "Show the Tabbed PMs side panel with all your conversations",
+		keyName = "hideSidebarIcon",
+		name = "Hide sidebar icon",
+		description = "Hide the Tabbed PMs icon in RuneLite's sidebar, and with it the side panel with all your "
+			+ "conversations. History is still saved",
 		position = 9
 	)
-	default boolean showSidePanel()
+	default boolean hideSidebarIcon()
 	{
-		return true;
+		return false;
 	}
 
 	@ConfigItem(

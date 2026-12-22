@@ -374,7 +374,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			.priority(7)
 			.panel(panel)
 			.build();
-		if (config.showSidePanel())
+		if (!config.hideSidebarIcon())
 		{
 			clientToolbar.addNavigation(navButton);
 		}
@@ -630,6 +630,17 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	@Subscribe
 	public void onConfigChanged(ConfigChanged event)
 	{
+		if (TabbedPmsConfig.GROUP.equals(event.getGroup()) && "hideSidebarIcon".equals(event.getKey()))
+		{
+			SwingUtilities.invokeLater(() ->
+			{
+				clientToolbar.removeNavigation(navButton);
+				if (!config.hideSidebarIcon())
+				{
+					clientToolbar.addNavigation(navButton);
+				}
+			});
+		}
 		if (TabbedPmsConfig.GROUP.equals(event.getGroup())
 			&& ("showInNormalChat".equals(event.getKey()) || "showTabs".equals(event.getKey())))
 		{
