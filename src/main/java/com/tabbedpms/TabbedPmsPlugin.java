@@ -87,6 +87,9 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	private Client client;
 
 	@Inject
+	private net.runelite.client.eventbus.EventBus eventBus;
+
+	@Inject
 	private ClientThread clientThread;
 
 	@Inject
@@ -1004,10 +1007,20 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			.setType(MenuAction.RUNELITE)
 			.onClick(e -> closeTab(c));
 
-		client.createMenuEntry(-1)
+		net.runelite.api.MenuEntry message = client.createMenuEntry(-1)
 			.setOption("Message")
 			.setTarget(target)
-			.setType(MenuAction.RUNELITE)
+			// Looks like the "Message" option on a name in the chatbox while other plugins see it, so they
+			// add their own options for this player (Hiscore lookup, notes, ...) just like on a chat line
+			.setType(MenuAction.CC_OP)
+			.setIdentifier(1)
+			.setParam0(-1)
+			.setParam1(InterfaceID.Chatbox.SCROLLAREA);
+		eventBus.post(new net.runelite.api.events.MenuEntryAdded(message));
+		// ...then make it our own option, handled here: it only opens the PM box, nothing is sent
+		message.setType(MenuAction.RUNELITE)
+			.setIdentifier(0)
+			.setParam1(0)
 			.onClick(e ->
 			{
 				openAndActivate(name);
