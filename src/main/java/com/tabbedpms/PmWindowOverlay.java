@@ -44,6 +44,8 @@ class PmWindowOverlay extends Overlay implements TabSurface
 	/** Size and place while being dragged; otherwise they come from the config. */
 	private volatile Dimension dragSize;
 	private volatile Point dragLocation;
+	/** Where the window's place starts on screen (its top-left), as last drawn. */
+	private volatile Point origin;
 
 	private final net.runelite.client.config.ConfigManager configManager;
 
@@ -117,7 +119,7 @@ class PmWindowOverlay extends Overlay implements TabSurface
 			return false;
 		}
 		moveStart = p;
-		moveStartLocation = window.getLocation();
+		moveStartLocation = origin;
 		dragLocation = moveStartLocation;
 		return true;
 	}
@@ -138,8 +140,7 @@ class PmWindowOverlay extends Overlay implements TabSurface
 		{
 			return false;
 		}
-		Rectangle window = windowBounds;
-		Point at = window != null ? window.getLocation() : dragLocation;
+		Point at = origin != null ? origin : dragLocation;
 		configManager.setConfiguration(TabbedPmsConfig.GROUP, "windowX", at.x);
 		configManager.setConfiguration(TabbedPmsConfig.GROUP, "windowY", at.y);
 		moveStart = null;
@@ -225,16 +226,25 @@ class PmWindowOverlay extends Overlay implements TabSurface
 		}
 
 		Dimension size = new Dimension(Math.max(MIN_WIDTH, stored.width), Math.max(MIN_HEIGHT, stored.height));
+		origin = location;
 
 		int tabHeight = renderer.tabHeight();
 		boolean minimized = plugin.isWindowMinimized();
+		int shiftY = 0;
 		if (minimized)
 		{
-			size = new Dimension(size.width, tabHeight + PAD * 2);
+			int minimizedHeight = tabHeight + PAD * 2;
+			// Optionally keep the tabs at the bottom of the window's place, so they stay put near the chat
+			if (config.minimizedTabs() == MinimizedTabs.BOTTOM)
+			{
+				shiftY = size.height - minimizedHeight;
+				g.translate(0, shiftY);
+			}
+			size = new Dimension(size.width, minimizedHeight);
 		}
 
 		// Graphics are translated to the window's position; hit boxes need canvas coordinates
-		Point offset = location;
+		Point offset = new Point(location.x, location.y + shiftY);
 		net.runelite.api.Point m = client.getMouseCanvasPosition();
 		Point mouse = new Point(m.getX() - offset.x, m.getY() - offset.y);
 
@@ -262,6 +272,7 @@ class PmWindowOverlay extends Overlay implements TabSurface
 		{
 			historyBounds = null;
 			gripBounds = null;
+			g.translate(0, -shiftY);
 			return;
 		}
 

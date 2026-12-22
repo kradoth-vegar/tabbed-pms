@@ -1823,6 +1823,11 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			// Always show the tab of the player you just messaged
 			activate(conversation);
 		}
+		if (message.isOutgoing() && config.separateWindow() && config.openWindowOnSend())
+		{
+			// ...and open the minimized PM window to show it
+			windowMinimized = false;
+		}
 
 		if (conversation == active)
 		{

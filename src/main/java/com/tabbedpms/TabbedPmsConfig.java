@@ -170,12 +170,35 @@ public interface TabbedPmsConfig extends Config
 	@ConfigItem(
 		keyName = "separateWindow",
 		name = "Separate PM window",
-		description = "Show the PM tabs in their own window instead of above the chatbox. Hold Alt to move the window, and drag its edges with Alt held to resize it",
+		description = "Show the PM tabs in their own window instead of above the chatbox. Hold Alt and drag to move the window, and drag the grip in its corner to resize it",
 		position = 1
 	)
 	default boolean separateWindow()
 	{
 		return false;
+	}
+
+	@ConfigItem(
+		keyName = "openWindowOnSend",
+		name = "Open window on send",
+		description = "When you send a PM, open the minimized PM window to show the conversation",
+		position = 2
+	)
+	default boolean openWindowOnSend()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "minimizedTabs",
+		name = "Minimized tabs",
+		description = "Where the tabs of the separate PM window go when you minimize it by clicking the open tab: "
+			+ "at the top of the window's place, or at the bottom",
+		position = 2
+	)
+	default MinimizedTabs minimizedTabs()
+	{
+		return MinimizedTabs.TOP;
 	}
 
 	@net.runelite.client.config.Range(min = 1, max = 20)
