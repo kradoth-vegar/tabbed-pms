@@ -33,6 +33,7 @@ import net.runelite.api.FriendContainer;
 import net.runelite.api.GameState;
 import net.runelite.api.MenuAction;
 import net.runelite.api.events.MenuOpened;
+import net.runelite.api.events.PostMenuSort;
 import net.runelite.api.ScriptID;
 import net.runelite.api.events.BeforeRender;
 import net.runelite.api.events.ChatMessage;
@@ -995,6 +996,34 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * The "Message" option on a conversation line is only for the right-click menu. Keep it from being the
+	 * left-click option, so a left click on the chat does what it normally does (with a transparent,
+	 * click-through chatbox: walk there).
+	 */
+	@Subscribe
+	public void onPostMenuSort(PostMenuSort event)
+	{
+		if (client.isMenuOpen())
+		{
+			return;
+		}
+		net.runelite.api.MenuEntry[] entries = client.getMenuEntries();
+		if (entries.length < 2)
+		{
+			return;
+		}
+		net.runelite.api.MenuEntry top = entries[entries.length - 1];
+		if (!"Message".equals(top.getOption()) || !chatWidgets.isLine(top.getWidget()))
+		{
+			return;
+		}
+		// The last entry is the left-click one: move ours to the bottom of the menu
+		System.arraycopy(entries, 0, entries, 1, entries.length - 1);
+		entries[0] = top;
+		client.setMenuEntries(entries);
 	}
 
 	@Subscribe
@@ -2134,8 +2163,9 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		boolean onTab = under != null && under.getArrow() != TabHit.LOCK;
 		if (e.isAltDown() || (onTab && tabsLocked())
 			|| (SwingUtilities.isRightMouseButton(e) && onTab && under.getConversation() != null)
-			// Right-clicks on the conversation lines the game draws go to the game, for its name menu
-			|| (SwingUtilities.isRightMouseButton(e) && conversationDrawnByGame && chatboxOverlay.isOverHistory(e.getPoint())))
+			// The game draws the conversation itself, so clicks there are the game's: its name menu, and with a
+			// transparent click-through chatbox, walking
+			|| (conversationDrawnByGame && chatboxOverlay.isOverHistory(e.getPoint())))
 		{
 			return e;
 		}

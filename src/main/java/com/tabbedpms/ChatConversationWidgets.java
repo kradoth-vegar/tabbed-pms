@@ -31,6 +31,23 @@ class ChatConversationWidgets
 
 	private Widget linesParent;
 	private final List<Widget> lineWidgets = new ArrayList<>();
+
+	/** Whether a widget is one of our conversation lines. */
+	boolean isLine(Widget w)
+	{
+		if (w == null)
+		{
+			return false;
+		}
+		for (Widget line : lineWidgets)
+		{
+			if (line == w)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
 	private Widget hintParent;
 	private Widget hintWidget;
 	private String lastSignature;
