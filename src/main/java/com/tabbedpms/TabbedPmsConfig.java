@@ -14,6 +14,13 @@ public interface TabbedPmsConfig extends Config
 	String GROUP = "tabbedpms";
 
 	@ConfigSection(
+		name = "Split window",
+		description = "Show the PM tabs and conversations in their own window instead of above the chatbox",
+		position = 13
+	)
+	String windowSection = "window";
+
+	@ConfigSection(
 		name = "Tab lock",
 		description = "Stop the tabs from catching clicks meant for the game, e.g. in combat",
 		position = 14
@@ -169,9 +176,10 @@ public interface TabbedPmsConfig extends Config
 
 	@ConfigItem(
 		keyName = "separateWindow",
-		name = "Separate PM window",
+		name = "Split window",
 		description = "Show the PM tabs in their own window instead of above the chatbox. Hold Alt and drag to move the window, and drag the grip in its corner to resize it",
-		position = 1
+		position = 0,
+		section = windowSection
 	)
 	default boolean separateWindow()
 	{
@@ -181,8 +189,9 @@ public interface TabbedPmsConfig extends Config
 	@ConfigItem(
 		keyName = "openWindowOnSend",
 		name = "Open window on send",
-		description = "When you send a PM, open the minimized PM window to show the conversation",
-		position = 2
+		description = "When you send a PM, open the minimized split window to show the conversation",
+		position = 1,
+		section = windowSection
 	)
 	default boolean openWindowOnSend()
 	{
@@ -190,15 +199,94 @@ public interface TabbedPmsConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "windowTabs",
+		name = "Tabs",
+		description = "Where the tabs go in the open split window: above the messages, or below them",
+		position = 2,
+		section = windowSection
+	)
+	default MinimizedTabs windowTabs()
+	{
+		return MinimizedTabs.TOP;
+	}
+
+	@ConfigItem(
 		keyName = "minimizedTabs",
 		name = "Minimized tabs",
-		description = "Where the tabs of the separate PM window go when you minimize it by clicking the open tab: "
+		description = "Where the tabs of the split window go when you minimize it by clicking the open tab: "
 			+ "at the top of the window's place, or at the bottom",
-		position = 2
+		position = 3,
+		section = windowSection
 	)
 	default MinimizedTabs minimizedTabs()
 	{
 		return MinimizedTabs.TOP;
+	}
+
+	@ConfigItem(
+		keyName = "fadeMessages",
+		name = "Fade messages",
+		description = "Fade out the split window's messages after a while without PMs. They come back when a PM "
+			+ "is sent or received, when you type a reply or when you open a tab. The tabs stay",
+		position = 4,
+		section = windowSection
+	)
+	default boolean fadeMessages()
+	{
+		return false;
+	}
+
+	@net.runelite.client.config.Range(min = 1, max = 600)
+	@net.runelite.client.config.Units(net.runelite.client.config.Units.SECONDS)
+	@ConfigItem(
+		keyName = "fadeDelay",
+		name = "Display duration",
+		description = "Seconds without PM activity before the messages start to fade",
+		position = 5,
+		section = windowSection
+	)
+	default int fadeDelay()
+	{
+		return 10;
+	}
+
+	@net.runelite.client.config.Range(min = 0, max = 30)
+	@net.runelite.client.config.Units(net.runelite.client.config.Units.SECONDS)
+	@ConfigItem(
+		keyName = "fadeDuration",
+		name = "Fade duration",
+		description = "How many seconds the fade takes. 0 hides the messages at once",
+		position = 6,
+		section = windowSection
+	)
+	default int fadeDuration()
+	{
+		return 1;
+	}
+
+	@ConfigItem(
+		keyName = "fadeReveal",
+		name = "Show on new PM",
+		description = "What comes back when a PM arrives or is sent after the messages have faded: only the new "
+			+ "messages, like the game's split chat, or the whole conversation. Scroll up or open a tab to see the rest",
+		position = 7,
+		section = windowSection
+	)
+	default FadeReveal fadeReveal()
+	{
+		return FadeReveal.NEW_MESSAGES;
+	}
+
+	@ConfigItem(
+		keyName = "windowScrollbar",
+		name = "Scrollbar",
+		description = "Show a scrollbar in the split window. You can scroll with the mouse wheel either way",
+		position = 8,
+		section = windowSection
+	)
+	default boolean windowScrollbar()
+	{
+		return false;
 	}
 
 	@net.runelite.client.config.Range(min = 1, max = 20)
@@ -216,7 +304,7 @@ public interface TabbedPmsConfig extends Config
 	@ConfigItem(
 		keyName = "hideSidebarIcon",
 		name = "Hide sidebar icon",
-		description = "Hide the Tabbed PMs icon in RuneLite's sidebar, and with it the side panel with all your "
+		description = "Hide the Tabbed Private Messages icon in RuneLite's sidebar, and with it the side panel with all your "
 			+ "conversations. History is still saved",
 		position = 9
 	)
@@ -393,9 +481,9 @@ public interface TabbedPmsConfig extends Config
 	@ConfigItem(
 		keyName = "windowBackground",
 		name = "Window background",
-		description = "Background of the separate PM window",
-		position = 7,
-		section = colorSection
+		description = "Background of the split window",
+		position = 9,
+		section = windowSection
 	)
 	default Color windowBackground()
 	{
@@ -406,9 +494,9 @@ public interface TabbedPmsConfig extends Config
 	@ConfigItem(
 		keyName = "windowBorderColor",
 		name = "Window border",
-		description = "Border around the separate PM window. Set the alpha to 0 to hide it",
-		position = 8,
-		section = colorSection
+		description = "Border around the split window. Set the alpha to 0 to hide it",
+		position = 10,
+		section = windowSection
 	)
 	default Color windowBorder()
 	{

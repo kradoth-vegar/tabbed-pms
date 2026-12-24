@@ -64,7 +64,7 @@ import net.runelite.client.util.Text;
 
 @Slf4j
 @PluginDescriptor(
-	name = "Tabbed PMs",
+	name = "Tabbed Private Messages",
 	internalName = "tabbed-pms",
 	description = "WoW-style private message tabs, one per person, above the chatbox or in their own window",
 	tags = {"pm", "private", "message", "chat", "tabs", "whisper"}
@@ -364,13 +364,15 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		}
 		catch (IOException e)
 		{
-			log.warn("Unable to open the Tabbed PMs data folder; history will not be saved", e);
+			log.warn("Unable to open the Tabbed Private Messages data folder; history will not be saved", e);
 			historyStore = null;
 		}
 
 		panel = new TabbedPmsPanel(this);
+		// Started on the login screen: show the log-in text straight away
+		clientThread.invokeLater(this::pushPanelNow);
 		navButton = NavigationButton.builder()
-			.tooltip("Tabbed PMs")
+			.tooltip("Tabbed Private Messages")
 			.icon(navIcon())
 			.priority(7)
 			.panel(panel)
@@ -674,10 +676,19 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 
 		if (panelDirty && panel != null)
 		{
-			panelDirty = false;
-			PanelState state = buildPanelState();
-			SwingUtilities.invokeLater(() -> panel.update(state));
+			pushPanelNow();
 		}
+	}
+
+	private void pushPanelNow()
+	{
+		if (panel == null)
+		{
+			return;
+		}
+		panelDirty = false;
+		PanelState state = buildPanelState();
+		SwingUtilities.invokeLater(() -> panel.update(state));
 	}
 
 	@Subscribe
@@ -709,8 +720,11 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 				panelDirty = true;
 				break;
 			case LOGIN_SCREEN:
+			case LOGIN_SCREEN_AUTHENTICATOR:
+			case CONNECTION_LOST:
 				saveNow();
-				panelDirty = true;
+				// Ticks don't run outside the game, so refresh the panel right away
+				pushPanelNow();
 				break;
 			default:
 				break;
@@ -1335,7 +1349,16 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			online.sort(Comparator.comparing(f -> f.getName().toLowerCase(java.util.Locale.ROOT)));
 		}
 
-		return new PanelState(own, ownWorld, summaries, selected, selectedMessages, online);
+		GameState gameState = client.getGameState();
+		// Loading and hopping count as logged in, so the panel doesn't flicker on teleports and world hops
+		boolean loggedIn = gameState == GameState.LOGGED_IN || gameState == GameState.LOADING
+			|| gameState == GameState.HOPPING;
+		if (!loggedIn)
+		{
+			return new PanelState("", 0, java.util.Collections.emptyList(), null, java.util.Collections.emptyList(),
+				java.util.Collections.emptyList(), false);
+		}
+		return new PanelState(own, ownWorld, summaries, selected, selectedMessages, online, true);
 	}
 
 	private synchronized List<Map.Entry<String, Conversation>> conversationEntries()
@@ -1435,6 +1458,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	/** Called from the panel (EDT). */
 	void openTab(String key)
 	{
+		windowShowFrom = 0;
 		synchronized (this)
 		{
 			Conversation c = conversations.get(key);
@@ -1448,6 +1472,29 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			}
 		}
 		panelDirty = true;
+	}
+
+	boolean tabsShown()
+	{
+		return config.showTabs();
+	}
+
+	/** Called from the panel (EDT): open the tab and show the conversation, wherever the tabs are. */
+	void openTabFromPanel(String key)
+	{
+		openTab(key);
+		windowMinimized = false;
+		noteWindowActivity();
+		if (!config.separateWindow() && chatCollapsed)
+		{
+			clientThread.invoke(this::expandChatbox);
+		}
+		// Give the keyboard back to the game
+		java.awt.Canvas canvas = client.getCanvas();
+		if (canvas != null)
+		{
+			canvas.requestFocusInWindow();
+		}
 	}
 
 	/** Called from the panel (EDT). */
@@ -1869,6 +1916,12 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 
 	private synchronized void addMessage(String name, PmMessage message)
 	{
+		if (windowFading())
+		{
+			// Coming back from a fade: show just this and later messages, like the game's split chat
+			windowShowFrom = message.getTimestamp();
+		}
+		noteWindowActivity();
 		Conversation conversation = getOrCreate(name);
 		conversation.add(message, MEMORY_MESSAGES);
 
@@ -1886,6 +1939,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		{
 			// ...and open the minimized PM window to show it
 			windowMinimized = false;
+			noteWindowActivity();
 		}
 
 		if (conversation == active)
@@ -1943,8 +1997,63 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		activate(conversation);
 	}
 
+	/** When something last happened in the split window: a PM, a tab switch, a reply being typed or the mouse on it. */
+	private volatile long windowActivityAt = System.currentTimeMillis();
+
+	void noteWindowActivity()
+	{
+		windowActivityAt = System.currentTimeMillis();
+	}
+
+	/**
+	 * How visible the split window's messages are, from 1 (shown) to 0 (faded out), with "Fade messages" on.
+	 * Called while drawing, on the client thread.
+	 */
+	/** Messages older than this are left out of the split window after a fade; 0 shows everything. */
+	private volatile long windowShowFrom;
+
+	long windowShowFrom()
+	{
+		return config.fadeMessages() && config.fadeReveal() == FadeReveal.NEW_MESSAGES ? windowShowFrom : 0;
+	}
+
+	/** Show the whole conversation again, e.g. after scrolling up or opening a tab. */
+	void showWholeWindowHistory()
+	{
+		windowShowFrom = 0;
+	}
+
+	/** Whether the split window's messages have started to fade (or are gone). */
+	private boolean windowFading()
+	{
+		return config.fadeMessages()
+			&& System.currentTimeMillis() - windowActivityAt > config.fadeDelay() * 1000L;
+	}
+
+	float windowMessageAlpha()
+	{
+		if (!config.fadeMessages())
+		{
+			return 1f;
+		}
+		// Keep them shown while typing a PM
+		if (client.getVarcIntValue(VarClientID.MESLAYERMODE) == net.runelite.api.vars.InputType.PRIVATE_MESSAGE.getType())
+		{
+			noteWindowActivity();
+			return 1f;
+		}
+		long idle = System.currentTimeMillis() - windowActivityAt - config.fadeDelay() * 1000L;
+		if (idle <= 0)
+		{
+			return 1f;
+		}
+		long duration = config.fadeDuration() * 1000L;
+		return duration <= 0 ? 0f : Math.max(0f, 1f - (float) idle / duration);
+	}
+
 	private void activate(Conversation conversation)
 	{
+		noteWindowActivity();
 		panelDirty = true;
 		active = conversation;
 		activeSelectedAt = System.nanoTime();
@@ -1957,12 +2066,14 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 
 	private synchronized void clickTab(Conversation conversation)
 	{
+		windowShowFrom = 0;
 		if (config.separateWindow())
 		{
 			// In the PM window, clicking the open tab minimizes the window to just its tabs
 			if (windowMinimized)
 			{
 				windowMinimized = false;
+				noteWindowActivity();
 				activate(conversation);
 			}
 			else if (conversation == active)
@@ -2190,6 +2301,11 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 				{
 					// Scrolling down (positive rotation) moves towards the newest messages
 					scrollOffset = Math.max(0, scrollOffset - e.getWheelRotation() * SCROLL_STEP);
+					if (e.getWheelRotation() < 0)
+					{
+						// Scrolling up brings back the history left out after a fade
+						windowShowFrom = 0;
+					}
 				}
 				e.consume();
 				break;

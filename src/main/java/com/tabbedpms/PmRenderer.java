@@ -22,6 +22,7 @@ import lombok.Value;
 import net.runelite.api.Client;
 import net.runelite.api.Player;
 import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.SpriteID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.game.SpriteManager;
 import net.runelite.client.ui.FontManager;
@@ -363,16 +364,27 @@ class PmRenderer
 			: new Rectangle(tab.x + tab.width - CLOSE_SIZE - 5, tab.y + (height - CLOSE_SIZE) / 2, CLOSE_SIZE, CLOSE_SIZE);
 		boolean hover = tab.contains(mouse) && !tabsLocked;
 
-		drawStone(g, sprite, tab);
-		if (c != null && c.getUnread() > 0 && config.flashUnread())
+		boolean flashing = c != null && c.getUnread() > 0 && config.flashUnread();
+		// Selected and hovered tabs look like the game's own chat buttons do
+		BufferedImage stone = sprite;
+		if (!flashing && isActive && selectedSprite != null)
+		{
+			stone = hover && selectedHoverSprite != null ? selectedHoverSprite : selectedSprite;
+		}
+		else if (!flashing && hover && hoverSprite != null)
+		{
+			stone = hoverSprite;
+		}
+		drawStone(g, stone, tab);
+		if (flashing)
 		{
 			drawFlash(g, sprite, tab);
 		}
-		else if (isActive)
+		else if (isActive && selectedSprite == null)
 		{
 			drawHighlight(g, sprite, tab, 45);
 		}
-		else if (hover)
+		else if (hover && stone == sprite)
 		{
 			drawHighlight(g, sprite, tab, 20);
 		}
@@ -611,8 +623,20 @@ class PmRenderer
 				bestCount = e.getValue();
 			}
 		}
+		// The game's own selected and hovered looks, when the buttons use the chat tab sprites
+		boolean nativeButtons = best == SpriteID.ChatTabButton.BUTTON;
+		selectedSprite = nativeButtons ? spriteManager.getSprite(SpriteID.ChatTabButton.SELECTED, 0) : null;
+		selectedHoverSprite = nativeButtons ? spriteManager.getSprite(SpriteID.ChatTabButton.SELECTED_HOVERED, 0) : null;
+		hoverSprite = nativeButtons ? spriteManager.getSprite(SpriteID.ChatTabButton.HOVERED, 0) : null;
 		return best > 0 ? spriteManager.getSprite(best, 0) : null;
 	}
+
+	@Nullable
+	private BufferedImage selectedSprite;
+	@Nullable
+	private BufferedImage selectedHoverSprite;
+	@Nullable
+	private BufferedImage hoverSprite;
 
 	private static void drawNineSlice(Graphics2D g, BufferedImage img, Rectangle r)
 	{
@@ -667,9 +691,9 @@ class PmRenderer
 		return new Layout(4, 5, lineHeight(g), true, true);
 	}
 
-	int drawMessages(Graphics2D g, Rectangle area, List<List<Run>> lines, int scroll, String emptyHint)
+	int drawMessages(Graphics2D g, Rectangle area, List<List<Run>> lines, int scroll, String emptyHint, boolean scrollbar)
 	{
-		return drawMessages(g, area, lines, scroll, emptyHint, windowLayout(g));
+		return drawMessages(g, area, lines, scroll, emptyHint, new Layout(4, 5, lineHeight(g), true, scrollbar));
 	}
 
 	int lineHeight(Graphics2D g)
@@ -1078,6 +1102,35 @@ class PmRenderer
 	/**
 	 * Wrapped lines for the given view, using the cache when possible.
 	 */
+	/** The lines of a conversation, leaving out messages older than {@code since} (0 keeps them all). */
+	List<List<Run>> lines(LineCache cache, @Nullable Conversation conversation, List<PmMessage> allMessages, int allVersion, int width, boolean transparent,
+		long since)
+	{
+		FontMetrics fm = metrics();
+		Object source = conversation != null ? conversation : allMessages;
+		int version = conversation != null ? conversation.getVersion() : allVersion;
+		long hash = (settingsHash() * 2 + (transparent ? 1 : 0)) * 31 + since;
+		Object key = source == allMessages ? LineCache.class : source;
+		if (!cache.isValid(key, version, width, hash))
+		{
+			List<PmMessage> messages = conversation != null ? conversation.getMessages() : allMessages;
+			if (since > 0)
+			{
+				List<PmMessage> recent = new ArrayList<>();
+				for (PmMessage m : messages)
+				{
+					if (m.getTimestamp() >= since)
+					{
+						recent.add(m);
+					}
+				}
+				messages = recent;
+			}
+			cache.store(key, version, width, hash, buildLines(messages, conversation != null, width, transparent, fm::stringWidth));
+		}
+		return cache.get();
+	}
+
 	List<List<Run>> lines(LineCache cache, @Nullable Conversation conversation, List<PmMessage> allMessages, int allVersion, int width, boolean transparent)
 	{
 		FontMetrics fm = metrics();

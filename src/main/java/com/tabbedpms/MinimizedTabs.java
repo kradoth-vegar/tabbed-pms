@@ -2,7 +2,7 @@ package com.tabbedpms;
 
 import lombok.RequiredArgsConstructor;
 
-/** Where the tabs of the separate PM window sit when it is minimized. */
+/** Top or bottom: where the split window's tabs sit. */
 @RequiredArgsConstructor
 public enum MinimizedTabs
 {

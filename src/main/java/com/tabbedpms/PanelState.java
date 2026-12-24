@@ -44,4 +44,6 @@ class PanelState
 	List<PmMessage> selectedMessages;
 	/** Friends who are online right now, sorted by name. */
 	List<OnlineFriend> onlineFriends;
+	/** False on the login screen: the history belongs to an account, so nothing is shown then. */
+	boolean loggedIn;
 }

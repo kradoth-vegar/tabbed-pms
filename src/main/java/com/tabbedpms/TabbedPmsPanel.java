@@ -68,7 +68,9 @@ class TabbedPmsPanel extends PluginPanel
 
 	private final JLabel chatName = new JLabel();
 	private final JLabel chatWorld = new JLabel();
-	private static final String REPLY_TEXT = "Reply in game (Tab)";
+	private static final String REPLY_TEXT = "Reply (Tab)";
+	private final JButton openTabButton = new JButton("Open tab");
+	private final JPanel replyBox = new JPanel();
 	private final JButton reply = new JButton();
 	private final JPanel messagesPanel = new JPanel();
 	private final JScrollPane messagesScroll;
@@ -84,6 +86,7 @@ class TabbedPmsPanel extends PluginPanel
 
 	private PanelState state;
 	private List<PanelState.Summary> shownList = Collections.emptyList();
+	private boolean shownLoggedIn = true;
 	private String shownChatKey;
 	private int shownChatSize = -1;
 	private long shownChatLast;
@@ -108,7 +111,7 @@ class TabbedPmsPanel extends PluginPanel
 		GridBagConstraints c = new GridBagConstraints();
 		c.gridx = 0;
 		c.gridy = 0;
-		JLabel title = new JLabel("Tabbed PMs");
+		JLabel title = new JLabel("Tabbed Private Messages");
 		title.setFont(FontManager.getRunescapeBoldFont().deriveFont(20f));
 		title.setForeground(Color.WHITE);
 		profile.add(title, c);
@@ -258,10 +261,20 @@ class TabbedPmsPanel extends PluginPanel
 				plugin.openPmInterface(state.getSelected().getName());
 			}
 		});
-		JPanel replyBox = new JPanel(new BorderLayout());
+		openTabButton.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		openTabButton.setForeground(Color.WHITE);
+		openTabButton.setFocusPainted(false);
+		openTabButton.setToolTipText("Open this conversation's tab and show it");
+		openTabButton.addActionListener(e ->
+		{
+			if (state != null && state.getSelected() != null)
+			{
+				plugin.openTabFromPanel(state.getSelected().getKey());
+			}
+		});
 		replyBox.setOpaque(false);
 		replyBox.setBorder(new EmptyBorder(6, 0, 0, 0));
-		replyBox.add(reply, BorderLayout.CENTER);
+		layoutReplyBox(true);
 		chat.add(replyBox, BorderLayout.SOUTH);
 
 		center.add(chat, "chat");
@@ -495,10 +508,22 @@ class TabbedPmsPanel extends PluginPanel
 		int n = newState.getConversations().size();
 		countLabel.setText(n == 1 ? "1 chat" : n + " chats");
 
-		rebuildList(false);
+		// The empty-list text depends on being logged in, so rebuild when that changes
+		boolean loginChanged = newState.isLoggedIn() != shownLoggedIn;
+		shownLoggedIn = newState.isLoggedIn();
+		rebuildList(loginChanged);
 
 		PanelState.Summary selected = newState.getSelected();
-		if (selected == null && pickingFriend)
+		if (!newState.isLoggedIn())
+		{
+			// The history belongs to an account: nothing to show or search before logging in
+			pickingFriend = false;
+			shownChatKey = null;
+			countLabel.setText(" ");
+			listControls.setVisible(false);
+			cards.show(center, "list");
+		}
+		else if (selected == null && pickingFriend)
 		{
 			shownChatKey = null;
 			rebuildFriends(false);
@@ -549,7 +574,8 @@ class TabbedPmsPanel extends PluginPanel
 		listPanel.removeAll();
 		if (items.isEmpty())
 		{
-			JLabel empty = new JLabel(filter.isEmpty() ? "No conversations yet" : "No matches");
+			JLabel empty = new JLabel(!state.isLoggedIn() ? "Log in to see your chat history"
+				: filter.isEmpty() ? "No conversations yet" : "No matches");
 			empty.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
 			empty.setBorder(new EmptyBorder(10, 4, 0, 0));
 			listPanel.add(empty);
@@ -663,6 +689,25 @@ class TabbedPmsPanel extends PluginPanel
 		return card;
 	}
 
+	/** "Open tab" and "Reply (Tab)" side by side, or just "Reply (Tab)" when the tabs are turned off. */
+	private void layoutReplyBox(boolean withOpenTab)
+	{
+		int wanted = withOpenTab ? 2 : 1;
+		if (replyBox.getComponentCount() == wanted)
+		{
+			return;
+		}
+		replyBox.removeAll();
+		replyBox.setLayout(new java.awt.GridLayout(1, wanted, 4, 0));
+		if (withOpenTab)
+		{
+			replyBox.add(openTabButton);
+		}
+		replyBox.add(reply);
+		replyBox.revalidate();
+		replyBox.repaint();
+	}
+
 	private static void setChatIcon(JLabel label, PanelState.Summary s)
 	{
 		label.setIcon(s.getIcon() != null ? new javax.swing.ImageIcon(s.getIcon()) : null);
@@ -685,7 +730,9 @@ class TabbedPmsPanel extends PluginPanel
 		// Friends who are offline can't be messaged
 		boolean offline = s.getWorld() == 0;
 		reply.setEnabled(!offline);
-		reply.setText(offline ? "Player is offline" : REPLY_TEXT);
+		reply.setText(offline ? "Offline" : REPLY_TEXT);
+		// Without the tabs there is nothing to open
+		layoutReplyBox(plugin.tabsShown());
 
 		if (!s.getKey().equals(shownChatKey))
 		{
