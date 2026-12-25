@@ -85,10 +85,7 @@ class ChatboxTabsOverlay extends Overlay implements TabSurface
 	@Override
 	public boolean isOverUs(Point p)
 	{
-		if (isOverHistory(p))
-		{
-			return true;
-		}
+		// Only the tab stones take clicks; the conversation lets them through to the game
 		for (TabHit hit : tabHits)
 		{
 			if (hit.getTab().contains(p))

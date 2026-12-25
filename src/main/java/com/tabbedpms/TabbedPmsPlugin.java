@@ -1029,15 +1029,40 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		{
 			return;
 		}
-		net.runelite.api.MenuEntry top = entries[entries.length - 1];
-		if (!"Message".equals(top.getOption()) || !chatWidgets.isLine(top.getWidget()))
+		// Our "Message" entry on a conversation line, and its target (the player's name)
+		String lineTarget = null;
+		for (net.runelite.api.MenuEntry entry : entries)
+		{
+			if (chatWidgets.isLine(entry.getWidget()))
+			{
+				lineTarget = entry.getTarget();
+				break;
+			}
+		}
+		if (lineTarget == null)
 		{
 			return;
 		}
-		// The last entry is the left-click one: move ours to the bottom of the menu
-		System.arraycopy(entries, 0, entries, 1, entries.length - 1);
-		entries[0] = top;
-		client.setMenuEntries(entries);
+		// Like the game's own chat names, the options on a line (ours and those other plugins add for the
+		// same name, e.g. Lookup) are right-click only: move them all to the bottom, so the left click
+		// walks (click-through chatbox) or does nothing, with no mouse-over text
+		java.util.List<net.runelite.api.MenuEntry> lineEntries = new java.util.ArrayList<>();
+		java.util.List<net.runelite.api.MenuEntry> others = new java.util.ArrayList<>();
+		for (net.runelite.api.MenuEntry entry : entries)
+		{
+			net.runelite.api.MenuAction type = entry.getType();
+			boolean onLine = chatWidgets.isLine(entry.getWidget())
+				|| (lineTarget.equals(entry.getTarget()) && type != net.runelite.api.MenuAction.WALK
+					&& type != net.runelite.api.MenuAction.CANCEL);
+			(onLine ? lineEntries : others).add(entry);
+		}
+		if (others.isEmpty() || lineEntries.isEmpty()
+			|| !lineEntries.contains(entries[entries.length - 1]))
+		{
+			return;
+		}
+		lineEntries.addAll(others);
+		client.setMenuEntries(lineEntries.toArray(new net.runelite.api.MenuEntry[0]));
 	}
 
 	@Subscribe
@@ -2274,9 +2299,9 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		boolean onTab = under != null && under.getArrow() != TabHit.LOCK;
 		if (e.isAltDown() || (onTab && tabsLocked())
 			|| (SwingUtilities.isRightMouseButton(e) && onTab && under.getConversation() != null)
-			// The game draws the conversation itself, so clicks there are the game's: its name menu, and with a
-			// transparent click-through chatbox, walking
-			|| (conversationDrawnByGame && chatboxOverlay.isOverHistory(e.getPoint())))
+			// Clicks on the conversation are the game's: its name menu, and with a transparent click-through
+			// chatbox, walking. That holds also when we have to draw the conversation ourselves
+			|| chatboxOverlay.isOverHistory(e.getPoint()))
 		{
 			return e;
 		}
