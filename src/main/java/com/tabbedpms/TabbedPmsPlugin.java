@@ -163,6 +163,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	private volatile long panelSelectedAt;
 	private volatile long activeSelectedAt;
 	private volatile boolean panelDirty = true;
+	private GameState lastGameState;
 	private int ticksSinceFriendRefresh;
 
 	// History on disk
@@ -344,6 +345,8 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	protected void startUp()
 	{
 		renderer.setIconLookup(this::iconOf);
+		// Turned on while logged in: count the session from now
+		renderer.setSessionStart(System.currentTimeMillis() / 1000 * 1000);
 		chatWidgets.setOnMessage(name ->
 		{
 			openAndActivate(name);
@@ -707,6 +710,15 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged event)
 	{
+		GameState previous = lastGameState;
+		lastGameState = event.getGameState();
+		if (event.getGameState() == GameState.LOGGED_IN && previous != GameState.LOADING
+			&& previous != GameState.HOPPING && previous != GameState.LOGGED_IN)
+		{
+			// A new login (not a teleport or world hop): older messages are from earlier sessions.
+			// Message times are whole seconds, so start at the current second
+			renderer.setSessionStart(System.currentTimeMillis() / 1000 * 1000);
+		}
 		switch (event.getGameState())
 		{
 			case LOGGED_IN:

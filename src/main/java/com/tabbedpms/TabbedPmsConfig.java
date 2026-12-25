@@ -442,6 +442,20 @@ public interface TabbedPmsConfig extends Config
 	)
 	Color theirNameColor();
 
+	@net.runelite.client.config.Alpha
+	@ConfigItem(
+		keyName = "earlierSessionColor",
+		name = "Earlier sessions",
+		description = "Color of saved messages from before you logged in this time, so they stand apart from new ones. "
+			+ "Set the alpha to 0 to show them in the normal colors",
+		position = 7,
+		section = colorSection
+	)
+	default Color earlierSessionColor()
+	{
+		return new Color(128, 128, 128);
+	}
+
 	@ConfigItem(
 		keyName = "yourNameColor",
 		name = "Your name",

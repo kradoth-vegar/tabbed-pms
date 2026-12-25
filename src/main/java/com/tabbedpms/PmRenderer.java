@@ -108,6 +108,14 @@ class PmRenderer
 		iconLookup = lookup;
 	}
 
+	/** When this login session started; messages before it are drawn in the "Earlier sessions" colour. */
+	private volatile long sessionStart;
+
+	void setSessionStart(long start)
+	{
+		sessionStart = start;
+	}
+
 	/** The game's chat icon (ironman, leagues, ...) as an image, or null. */
 	@Nullable
 	synchronized BufferedImage iconImage(int index)
@@ -792,10 +800,24 @@ class PmRenderer
 		Color inName = orDefault(config.theirNameColor(), plain);
 		Color outName = orDefault(config.yourNameColor(), plain);
 		Color timeColor = plain;
+		Color earlier = config.earlierSessionColor();
+		long start = earlier != null && earlier.getAlpha() > 0 ? sessionStart : 0;
+		Color earlierColor = earlier != null ? new Color(earlier.getRGB() & 0xFFFFFF) : null;
+		Color normalText = textColor;
+		Color normalIn = inName;
+		Color normalOut = outName;
+		Color normalPlain = plain;
 
 		List<List<Run>> lines = new ArrayList<>();
 		for (PmMessage m : messages)
 		{
+			// Saved messages from before this login are shown in one colour of their own
+			boolean old = start > 0 && m.getTimestamp() < start;
+			textColor = old ? earlierColor : normalText;
+			inName = old ? earlierColor : normalIn;
+			outName = old ? earlierColor : normalOut;
+			plain = old ? earlierColor : normalPlain;
+			timeColor = plain;
 			List<Run> runs = new ArrayList<>();
 			if (timestamps)
 			{
@@ -820,7 +842,14 @@ class PmRenderer
 				}
 				runs.add(new Run(m.getPartner() + ": ", m.isOutgoing() ? outName : inName));
 			}
-			addTextRuns(runs, m, textColor);
+			if (old)
+			{
+				runs.add(new Run(m.getText(), textColor));
+			}
+			else
+			{
+				addTextRuns(runs, m, textColor);
+			}
 			wrap(runs, measure, width, lines);
 		}
 		return lines;
@@ -1096,6 +1125,8 @@ class PmRenderer
 		h = h * 31 + rgb(config.yourNameColor());
 		h = h * 31 + ownName().hashCode();
 		h = h * 31 + ownIcon;
+		h = h * 31 + config.earlierSessionColor().getRGB();
+		h = h * 31 + sessionStart;
 		return h;
 	}
 
