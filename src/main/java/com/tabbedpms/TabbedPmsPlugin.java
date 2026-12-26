@@ -697,6 +697,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	@Subscribe
 	public void onGameTick(GameTick tick)
 	{
+		trackOfflineTabs();
 
 		// Friends' worlds change without an event we can rely on, so refresh now and then
 		if (++ticksSinceFriendRefresh >= 5)
@@ -788,6 +789,59 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		}
 	}
 
+	private Conversation tabHovered;
+	private long tabHoverSince;
+
+	/** After hovering an offline friend's greyed-out tab for a second, say that they're offline. */
+	private void showOfflineTooltip(List<TabHit> hits)
+	{
+		net.runelite.api.Point m = client.getMouseCanvasPosition();
+		Point mouse = new Point(m.getX(), m.getY());
+		Conversation over = null;
+		for (TabHit hit : hits)
+		{
+			if (hit.getConversation() != null && hit.getArrow() == 0 && hit.getTab().contains(mouse))
+			{
+				over = hit.getConversation();
+			}
+		}
+		if (over == null)
+		{
+			if (hits.stream().anyMatch(h -> h.getConversation() != null))
+			{
+				tabHovered = null;
+			}
+			return;
+		}
+		long now = System.currentTimeMillis();
+		if (over != tabHovered)
+		{
+			tabHovered = over;
+			tabHoverSince = now;
+		}
+		long offlineSince = over.getOfflineSince();
+		if (now - tabHoverSince >= 1000 && offlineSince != 0
+			&& now - offlineSince >= Conversation.OFFLINE_GREY_AFTER_MS)
+		{
+			// The same box as the notes and previous names: the name, then "Offline"
+			String name = over.getDisplayName();
+			net.runelite.client.ui.overlay.components.PanelComponent box = tooltipPanel;
+			box.getChildren().clear();
+			box.setBackgroundColor(config.tooltipBackground());
+			java.awt.FontMetrics fm = tooltipMetrics();
+			box.setPreferredSize(new java.awt.Dimension(Math.max(80, Math.min(260, fm.stringWidth(name) + 12)), 0));
+			box.getChildren().add(net.runelite.client.ui.overlay.components.TitleComponent.builder()
+				.text(name)
+				.color(config.tooltipNameColor())
+				.build());
+			box.getChildren().add(net.runelite.client.ui.overlay.components.LineComponent.builder()
+				.left("Offline")
+				.leftColor(new Color(160, 160, 160))
+				.build());
+			tooltipManager.add(new net.runelite.client.ui.overlay.tooltip.Tooltip(new TooltipBox(box, config.tooltipBackground())));
+		}
+	}
+
 	void showNoteTooltip(List<TabHit> hits)
 	{
 		showLockTooltip(hits);
@@ -795,6 +849,8 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		boolean names = namesKeyHeld;
 		if (!notes && !names)
 		{
+			// The note/name box already says when they're offline
+			showOfflineTooltip(hits);
 			return;
 		}
 		net.runelite.api.Point m = client.getMouseCanvasPosition();
@@ -1483,6 +1539,16 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			return;
 		}
 		client.runScript(ScriptID.OPEN_PRIVATE_MESSAGE_INTERFACE, name);
+	}
+
+	/** Notes when each open tab's player went offline, so the tab can grey out once they've stayed away a while. */
+	private void trackOfflineTabs()
+	{
+		long now = System.currentTimeMillis();
+		for (Conversation c : getOpenTabs())
+		{
+			c.updateOnline(isOfflineFriend(c.getDisplayName()), now);
+		}
 	}
 
 	private boolean isOfflineFriend(String name)

@@ -22,6 +22,51 @@ class Conversation
 	@Setter
 	private volatile int unread;
 
+	/** When this friend was first seen offline, or 0 while online (or not a friend). */
+	@Getter
+	private volatile long offlineSince;
+	/** When the friend came back online, and how grey the tab was then, to fade the name back in. */
+	private volatile long backOnlineAt;
+	private volatile float greyWhenBack;
+
+	/** How long a friend must stay offline before the tab greys out; longer than a world hop takes. */
+	static final long OFFLINE_GREY_AFTER_MS = 15_000;
+	private static final float FADE_MS = 1000f;
+
+	/** Called each game tick with whether the friend is offline right now. */
+	void updateOnline(boolean offline, long now)
+	{
+		if (offline)
+		{
+			if (offlineSince == 0)
+			{
+				offlineSince = now;
+			}
+		}
+		else if (offlineSince != 0)
+		{
+			greyWhenBack = grey(now);
+			backOnlineAt = now;
+			offlineSince = 0;
+		}
+	}
+
+	/** How far the tab's name is faded to the offline grey: 0 (normal) to 1 (grey). */
+	float grey(long now)
+	{
+		long since = offlineSince;
+		if (since != 0)
+		{
+			return Math.max(0f, Math.min(1f, (now - since - OFFLINE_GREY_AFTER_MS) / FADE_MS));
+		}
+		long back = backOnlineAt;
+		if (back != 0 && greyWhenBack > 0f)
+		{
+			return Math.max(0f, greyWhenBack * (1f - (now - back) / FADE_MS));
+		}
+		return 0f;
+	}
+
 	/** The player's chat icon (ironman, leagues, ...) as a mod icon index, or -1 for none. */
 	@Getter
 	private volatile int icon = -1;

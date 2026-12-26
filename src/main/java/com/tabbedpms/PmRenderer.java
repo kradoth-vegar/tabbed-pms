@@ -398,6 +398,13 @@ class PmRenderer
 		}
 
 		Color textColor = config.tabTextColor();
+		// A friend who has been offline for a while (longer than a world hop takes) gets a greyed-out name,
+		// faded in and out over a second
+		float grey = c != null ? c.grey(System.currentTimeMillis()) : 0f;
+		if (grey > 0f)
+		{
+			textColor = blend(textColor, OFFLINE_TAB_TEXT, grey);
+		}
 		int iconSpace = tabIconSpace(c);
 		int maxLabel = tab.width - TEXT_PAD * 2 - (close != null ? CLOSE_SIZE + 2 : 0) - iconSpace;
 		String text = truncate(label(c), fm, maxLabel);
@@ -416,6 +423,16 @@ class PmRenderer
 			drawCross(g, close, close.contains(mouse) ? CLOSE_HOVER : CLOSE_COLOR);
 		}
 		return new TabHit(c, translate(tab, offset), close == null ? null : translate(close, offset), 0);
+	}
+
+	private static final Color OFFLINE_TAB_TEXT = new Color(110, 110, 110);
+
+	private static Color blend(Color from, Color to, float t)
+	{
+		return new Color(
+			Math.round(from.getRed() + (to.getRed() - from.getRed()) * t),
+			Math.round(from.getGreen() + (to.getGreen() - from.getGreen()) * t),
+			Math.round(from.getBlue() + (to.getBlue() - from.getBlue()) * t));
 	}
 
 	private void drawStone(Graphics2D g, @Nullable BufferedImage sprite, Rectangle r)
