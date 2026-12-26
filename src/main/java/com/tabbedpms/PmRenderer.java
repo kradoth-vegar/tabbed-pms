@@ -108,6 +108,28 @@ class PmRenderer
 		iconLookup = lookup;
 	}
 
+	@Nullable
+	private volatile IconStore iconStore;
+
+	/**
+	 * The icon to show for a word that RuneLite's Emojis plugin turns into an emoji (e.g. ":)"), or null
+	 * while that plugin is off, so the text shows as typed.
+	 */
+	@Nullable
+	private volatile java.util.function.ToIntFunction<String> emojis;
+	private volatile int emojiVersion;
+
+	void setEmojis(@Nullable java.util.function.ToIntFunction<String> lookup, int version)
+	{
+		emojis = lookup;
+		emojiVersion = version;
+	}
+
+	void setIconStore(@Nullable IconStore store)
+	{
+		iconStore = store;
+	}
+
 	/** When this login session started; messages before it are drawn in the "Earlier sessions" colour. */
 	private volatile long sessionStart;
 
@@ -118,18 +140,34 @@ class PmRenderer
 
 	/** The game's chat icon (ironman, leagues, ...) as an image, or null. */
 	@Nullable
+	/** The chat icons as last seen, to notice when another plugin replaces them. */
+	private int iconCount = -1;
+
 	synchronized BufferedImage iconImage(int index)
+	{
+		return iconImage(index, true);
+	}
+
+	/** @param cached false to read the icon fresh from the game, e.g. to save it */
+	synchronized BufferedImage iconImage(int index, boolean cached)
 	{
 		if (index < 0)
 		{
 			return null;
 		}
-		BufferedImage cached = iconImages.get(index);
-		if (cached != null)
-		{
-			return cached;
-		}
 		net.runelite.api.IndexedSprite[] icons = client.getModIcons();
+		int count = icons != null ? icons.length : -1;
+		if (count != iconCount)
+		{
+			// Icons were added or swapped: drop the old pictures so no icon is drawn as another one
+			iconImages.clear();
+			iconCount = count;
+		}
+		BufferedImage known = cached ? iconImages.get(index) : null;
+		if (known != null)
+		{
+			return known;
+		}
 		if (icons == null || index >= icons.length || icons[index] == null)
 		{
 			return null;
@@ -421,6 +459,14 @@ class PmRenderer
 		if (close != null)
 		{
 			drawCross(g, close, close.contains(mouse) ? CLOSE_HOVER : CLOSE_COLOR);
+		}
+		if (c != null && c.isPinned())
+		{
+			// A small marker in the top-left corner for a pinned tab
+			g.setColor(Color.BLACK);
+			g.fillPolygon(new int[]{tab.x + 3, tab.x + 9, tab.x + 3}, new int[]{tab.y + 3, tab.y + 3, tab.y + 9}, 3);
+			g.setColor(textColor);
+			g.fillPolygon(new int[]{tab.x + 2, tab.x + 8, tab.x + 2}, new int[]{tab.y + 2, tab.y + 2, tab.y + 8}, 3);
 		}
 		return new TabHit(c, translate(tab, offset), close == null ? null : translate(close, offset), 0);
 	}
@@ -826,8 +872,20 @@ class PmRenderer
 		Color normalPlain = plain;
 
 		List<List<Run>> lines = new ArrayList<>();
+		// A line with the date between messages from different days (none if it's all from today)
+		boolean dates = config.dateSeparators() && !messages.isEmpty()
+			&& dayOf(messages.get(0).getTimestamp()) != dayOf(System.currentTimeMillis());
+		long lastDay = Long.MIN_VALUE;
 		for (PmMessage m : messages)
 		{
+			long day = dayOf(m.getTimestamp());
+			if (dates && day != lastDay)
+			{
+				List<Run> separator = new ArrayList<>();
+				separator.add(new Run("— " + dayLabel(m.getTimestamp()) + " —", DATE_COLOR));
+				lines.add(separator);
+			}
+			lastDay = day;
 			// Saved messages from before this login are shown in one colour of their own
 			boolean old = start > 0 && m.getTimestamp() < start;
 			textColor = old ? earlierColor : normalText;
@@ -861,11 +919,12 @@ class PmRenderer
 			}
 			if (old)
 			{
-				runs.add(new Run(m.getText(), textColor));
+				// One colour throughout, but keep the icons
+				addTextRuns(runs, m, textColor, textColor, iconStore, false);
 			}
 			else
 			{
-				addTextRuns(runs, m, textColor);
+				addTextRuns(runs, m, textColor, config.commandHighlightColor(), iconStore, true);
 			}
 			wrap(runs, measure, width, lines);
 		}
@@ -875,12 +934,14 @@ class PmRenderer
 	private static final java.util.regex.Pattern TAG = java.util.regex.Pattern.compile("<([^>]*)>");
 
 	/** The message text, split into coloured runs when it carries the game's colour tags. */
-	private static void addTextRuns(List<Run> runs, PmMessage m, Color textColor)
+	/** @param highlight colour for the highlighted parts (e.g. a chat command's answer), or null for the game's */
+	private void addTextRuns(List<Run> runs, PmMessage m, Color textColor, @Nullable Color highlight,
+		@Nullable IconStore icons, boolean thisSession)
 	{
 		String rich = m.getRich();
 		if (rich == null)
 		{
-			runs.add(new Run(m.getText(), textColor));
+			addPlainRuns(runs, m.getText(), textColor);
 			return;
 		}
 		Color color = textColor;
@@ -907,7 +968,7 @@ class PmRenderer
 			{
 				try
 				{
-					next = new Color(Integer.parseInt(tag.substring(4, 10), 16));
+					next = highlight != null ? highlight : new Color(Integer.parseInt(tag.substring(4, 10), 16));
 				}
 				catch (NumberFormatException ignored)
 				{
@@ -920,7 +981,46 @@ class PmRenderer
 			}
 			else if (tag.equals("colHIGHLIGHT"))
 			{
-				next = Color.WHITE;
+				next = highlight != null ? highlight : Color.WHITE;
+			}
+			else if (tag.startsWith("icon=") && icons != null)
+			{
+				// An icon kept by the plugin, so it shows in later sessions too
+				int icon = icons.index(tag.substring(5));
+				if (icon >= 0)
+				{
+					if (text.length() > 0)
+					{
+						runs.add(new Run(text.toString(), color));
+						text.setLength(0);
+					}
+					runs.add(new Run("", color, icon));
+				}
+				continue;
+			}
+			else if (tag.startsWith("img=") && !thisSession)
+			{
+				// An icon number from an earlier session points at a different icon now: leave it out
+				continue;
+			}
+			else if (tag.startsWith("img="))
+			{
+				// An icon in the text, e.g. the item icons RuneProfile adds to its answers
+				try
+				{
+					int icon = Integer.parseInt(tag.substring(4));
+					if (text.length() > 0)
+					{
+						runs.add(new Run(text.toString(), color));
+						text.setLength(0);
+					}
+					runs.add(new Run("", color, icon));
+				}
+				catch (NumberFormatException ignored)
+				{
+					// not an icon
+				}
+				continue;
 			}
 			// Other tags are dropped
 			if (!next.equals(color))
@@ -938,6 +1038,67 @@ class PmRenderer
 		{
 			runs.add(new Run(text.toString(), color));
 		}
+	}
+
+	/** Plain text, with the words the Emojis plugin would turn into emojis drawn as them (while it's on). */
+	private void addPlainRuns(List<Run> runs, String text, Color color)
+	{
+		java.util.function.ToIntFunction<String> lookup = emojis;
+		if (lookup == null)
+		{
+			runs.add(new Run(text, color));
+			return;
+		}
+		StringBuilder pending = new StringBuilder();
+		String[] words = text.split(" ", -1);
+		for (int i = 0; i < words.length; i++)
+		{
+			int icon = words[i].isEmpty() ? -1 : lookup.applyAsInt(words[i]);
+			if (icon >= 0)
+			{
+				if (pending.length() > 0)
+				{
+					runs.add(new Run(pending.toString(), color));
+					pending.setLength(0);
+				}
+				runs.add(new Run("", color, icon));
+			}
+			else
+			{
+				pending.append(words[i]);
+			}
+			if (i < words.length - 1)
+			{
+				pending.append(' ');
+			}
+		}
+		if (pending.length() > 0)
+		{
+			runs.add(new Run(pending.toString(), color));
+		}
+	}
+
+	private static final Color DATE_COLOR = new Color(140, 140, 140);
+
+	/** Days since the epoch in the local time zone. */
+	private static long dayOf(long time)
+	{
+		return Math.floorDiv(time + java.util.TimeZone.getDefault().getOffset(time), 86_400_000L);
+	}
+
+	/** "Today", "Yesterday" or e.g. "Wednesday 24 December". */
+	private static String dayLabel(long time)
+	{
+		long days = dayOf(System.currentTimeMillis()) - dayOf(time);
+		if (days == 0)
+		{
+			return "Today";
+		}
+		if (days == 1)
+		{
+			return "Yesterday";
+		}
+		return new SimpleDateFormat(days < 300 ? "EEEE d MMMM" : "d MMMM yyyy", java.util.Locale.ENGLISH).format(new Date(time));
 	}
 
 	private static Color orDefault(@Nullable Color configured, Color fallback)
@@ -1143,6 +1304,12 @@ class PmRenderer
 		h = h * 31 + ownName().hashCode();
 		h = h * 31 + ownIcon;
 		h = h * 31 + config.earlierSessionColor().getRGB();
+		h = h * 31 + rgb(config.commandHighlightColor());
+		IconStore icons = iconStore;
+		h = h * 31 + (icons != null ? icons.getVersion() : 0);
+		h = h * 31 + (emojis != null ? emojiVersion + 1 : 0);
+		// The date lines say "Today" and "Yesterday", so rebuild when the day changes
+		h = h * 31 + (config.dateSeparators() ? dayOf(System.currentTimeMillis()) : -1);
 		h = h * 31 + sessionStart;
 		return h;
 	}

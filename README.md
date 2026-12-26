@@ -16,7 +16,11 @@ or one of the chat buttons, to go back to the normal chat.
 
 When a new message arrives, its tab pulses and shows how many messages you haven't read. Sending a message
 always switches to that player's tab. Close a tab with its **x** or a middle click; it opens again with the
-next message.
+next message. Drag tabs to put them in the order you like, and right-click a tab and choose **Pin** to keep it
+first and open from the moment you log in.
+
+When a friend has been logged out for more than 15 seconds, their tab's name fades to grey (a world hop is
+quicker than that, so hopping doesn't count). Hover the tab for a moment to see that they're offline.
 
 ![A tab with two unread messages](docs/unread.png)
 
@@ -38,7 +42,8 @@ Prefer the tabs somewhere else? Turn on **Split window** to get the tabs and con
 own window, with an **All** tab for every message. Hold **Alt** and drag to move it, and drag the grip in the
 bottom-right corner to resize it. Click the open tab to minimise the window to just its tabs. Clicks on the
 message box go through to the game. The tabs can sit above or below the messages, and **Fade messages**
-lets the conversation fade out after a while without PMs, like the game's split chat.
+lets the conversation fade out after a while without PMs, like the game's split chat. When a PM brings it
+back, you can choose to see just the new messages or the whole conversation. The scrollbar is optional.
 
 ![The split window](docs/window.png)
 
@@ -53,11 +58,18 @@ Your history is saved per account on your own computer, in `.runelite/plugin-dat
 sent anywhere. Keep it unlimited or set a limit in the settings. If you only want the history and the panel,
 turn off **Show PM tabs** and the chat looks exactly as the game normally shows it.
 
+Messages from earlier sessions are shown in a colour of their own, so you can tell what's new since you logged
+in, and a line with the date separates messages from different days.
+
 ![The side panel](docs/side-panel.png)
 
 ## Other plugins
 
-- **Chat Commands:** answers to `!kc`, `!lvl`, `!pb` and the like show in the tabs too, in the same colours.
+- **Chat Commands:** answers to `!kc`, `!lvl`, `!pb` and the like show in the tabs too, in the same colours
+  (or a colour you pick). Icons in answers, such as the item icons from **RuneProfile**'s `!rp`, are kept with
+  the message and still show in later sessions.
+- **Emojis:** while RuneLite's Emojis plugin is on, `:)` and friends show as emojis in the tabs and the panel.
+  Turn it off and they show as typed, just like the normal chat.
 - **Friend Notes:** hold **Shift** over a tab to see the note you wrote about that player. Hold **Ctrl** for
   their previous names.
 - **Hiscore** and other plugins that add options to names: see the right-click menu above.
@@ -68,8 +80,13 @@ turn off **Show PM tabs** and the chat looks exactly as the game normally shows 
   for example, don't open tabs. While locked, clicks go straight to the game.
 - **Private tab marks read:** tabs stop flashing while the game's own Private chat tab is open.
 - **Hide split PMs** and **Show PMs in normal chat:** decide where else private messages show up.
-- **Tabs**, **Minimized tabs**, **Fade messages** and **Open window on send** for the split window.
-- Colours for names, message text, tab text, the flashing, the hover box and the window.
+- **Notify on PM:** a RuneLite notification (sound, flash, tray message) when a PM arrives while its
+  conversation isn't on screen. Off by default.
+- **Close idle tabs after:** close tabs without messages for a while. Off by default; pinned tabs stay.
+- **Tabs**, **Minimized tabs**, **Fade messages**, **Show on new PM**, **Scrollbar** and **Open window on send**
+  for the split window.
+- Colours for names, message text, chat command highlights, earlier sessions, tab text, the flashing, the hover
+  box and the window.
 
 ## Help
 

@@ -847,9 +847,26 @@ class TabbedPmsPanel extends PluginPanel
 
 	private JPanel bubble(PmMessage m)
 	{
-		JLabel text = new JLabel("<html><div style='width:" + BUBBLE_WIDTH + "px'>" + escape(m.getText()) + "</div></html>");
-		text.setForeground(Color.WHITE);
-		text.setFont(FontManager.getRunescapeFont());
+		javax.swing.JComponent text;
+		String withEmojis = m.getRich() == null ? plugin.withEmojis(m.getText()) : null;
+		if (withEmojis != null)
+		{
+			text = new RichTextLabel(withEmojis, FontManager.getRunescapeFont(), Color.WHITE, null, BUBBLE_WIDTH,
+				plugin::keptIcon);
+		}
+		else if (m.getRich() != null && m.getRich().contains("<icon="))
+		{
+			// A chat command answer with icons (e.g. RuneProfile): show them, with its colours
+			text = new RichTextLabel(m.getRich(), FontManager.getRunescapeFont(), Color.WHITE,
+				plugin.commandHighlightColor(), BUBBLE_WIDTH, plugin::keptIcon);
+		}
+		else
+		{
+			JLabel label = new JLabel("<html><div style='width:" + BUBBLE_WIDTH + "px'>" + escape(m.getText()) + "</div></html>");
+			label.setForeground(Color.WHITE);
+			label.setFont(FontManager.getRunescapeFont());
+			text = label;
+		}
 
 		JLabel time = new JLabel(new SimpleDateFormat("HH:mm").format(new Date(m.getTimestamp())));
 		time.setFont(FontManager.getRunescapeSmallFont());

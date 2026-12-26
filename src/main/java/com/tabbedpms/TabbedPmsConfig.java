@@ -402,6 +402,42 @@ public interface TabbedPmsConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "dateSeparators",
+		name = "Date lines",
+		description = "Show a line with the date between messages from different days",
+		position = 7
+	)
+	default boolean dateSeparators()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "notifyOnPm",
+		name = "Notify on PM",
+		description = "A RuneLite notification when a PM arrives and its conversation isn't on screen",
+		position = 11
+	)
+	default net.runelite.client.config.Notification notifyOnPm()
+	{
+		return net.runelite.client.config.Notification.OFF;
+	}
+
+	@net.runelite.client.config.Range(min = 0, max = 1440)
+	@net.runelite.client.config.Units(net.runelite.client.config.Units.MINUTES)
+	@ConfigItem(
+		keyName = "closeInactiveTabs",
+		name = "Close idle tabs after",
+		description = "Close a tab after this many minutes without messages. Pinned tabs, the open tab and tabs "
+			+ "with unread messages stay. 0 keeps tabs open. The history stays in the side panel",
+		position = 12
+	)
+	default int closeInactiveTabs()
+	{
+		return 0;
+	}
+
+	@ConfigItem(
 		keyName = "historyLimit",
 		name = "Messages per player",
 		description = "How many messages to keep per conversation in the saved history. The newest 500 are always kept in memory; older ones can be loaded in the side panel",
@@ -455,6 +491,16 @@ public interface TabbedPmsConfig extends Config
 	{
 		return new Color(100, 100, 100);
 	}
+
+	@ConfigItem(
+		keyName = "commandHighlightColor",
+		name = "Command highlights",
+		description = "Color of the highlighted parts of chat command answers, e.g. the boss and kill count from "
+			+ "!kc. Leave empty to use the game's colors",
+		position = 8,
+		section = colorSection
+	)
+	Color commandHighlightColor();
 
 	@ConfigItem(
 		keyName = "yourNameColor",

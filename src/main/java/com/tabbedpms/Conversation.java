@@ -22,6 +22,16 @@ class Conversation
 	@Setter
 	private volatile int unread;
 
+	/** Pinned tabs come first and stay open; drawn with a small marker. */
+	@Getter
+	@Setter
+	private volatile boolean pinned;
+
+	/** When something last happened with this tab: a message, or it was opened. */
+	@Getter
+	@Setter
+	private volatile long lastActivity = System.currentTimeMillis();
+
 	/** When this friend was first seen offline, or 0 while online (or not a friend). */
 	@Getter
 	private volatile long offlineSince;

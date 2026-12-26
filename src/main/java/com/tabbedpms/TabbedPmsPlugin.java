@@ -123,6 +123,12 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	private Gson gson;
 
 	@Inject
+	private net.runelite.client.plugins.PluginManager pluginManager;
+
+	@Inject
+	private net.runelite.client.Notifier notifier;
+
+	@Inject
 	private ScheduledExecutorService executor;
 
 	@Inject
@@ -164,6 +170,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	private volatile long activeSelectedAt;
 	private volatile boolean panelDirty = true;
 	private GameState lastGameState;
+	private IconStore iconStore;
 	private int ticksSinceFriendRefresh;
 
 	// History on disk
@@ -243,6 +250,11 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 				e.consume();
 				return e;
 			}
+			if (releaseTab(e))
+			{
+				e.consume();
+				return e;
+			}
 			return consumeIfOverUs(e);
 		}
 
@@ -250,7 +262,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		public MouseEvent mouseDragged(MouseEvent e)
 		{
 			if (windowOverlay.dragMove(e.getPoint()) || windowOverlay.dragResize(e.getPoint())
-				|| chatboxOverlay.scrollbarDrag(e.getPoint()))
+				|| chatboxOverlay.scrollbarDrag(e.getPoint()) || dragTab(e.getPoint()))
 			{
 				e.consume();
 			}
@@ -364,12 +376,18 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		try
 		{
 			historyStore = new HistoryStore(gson, getPluginDirectory());
+			iconStore = new IconStore(client, renderer, getPluginDirectory().joinSegment("icons"), executor);
 		}
 		catch (IOException e)
 		{
 			log.warn("Unable to open the Tabbed Private Messages data folder; history will not be saved", e);
 			historyStore = null;
+			iconStore = new IconStore(client, renderer, null, executor);
 		}
+		renderer.setIconStore(iconStore);
+		loadEmojiIcons();
+		updateEmojiState();
+		eventBus.register(emojiLearner);
 
 		panel = new TabbedPmsPanel(this);
 		// Started on the login screen: show the log-in text straight away
@@ -390,6 +408,8 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			client.refreshChat();
 			if (client.getGameState() == GameState.LOGGED_IN)
 			{
+				loadPinned();
+				openPinnedTabs();
 				loadHistory(client.getAccountHash());
 			}
 			panelDirty = true;
@@ -399,6 +419,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	@Override
 	protected void shutDown()
 	{
+		eventBus.unregister(emojiLearner);
 		overlayManager.remove(chatboxOverlay);
 		overlayManager.remove(windowOverlay);
 		keyManager.unregisterKeyListener(this);
@@ -636,6 +657,10 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	@Subscribe
 	public void onConfigChanged(ConfigChanged event)
 	{
+		if ("runelite".equals(event.getGroup()) && "emojiplugin".equals(event.getKey()))
+		{
+			updateEmojiState();
+		}
 		if (TabbedPmsConfig.GROUP.equals(event.getGroup()) && "hideSidebarIcon".equals(event.getKey()))
 		{
 			SwingUtilities.invokeLater(() ->
@@ -698,6 +723,8 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	public void onGameTick(GameTick tick)
 	{
 		trackOfflineTabs();
+		learnPendingEmojis();
+		closeIdleTabs();
 
 		// Friends' worlds change without an event we can rely on, so refresh now and then
 		if (++ticksSinceFriendRefresh >= 5)
@@ -728,6 +755,8 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 				{
 					saveNow();
 					resetState();
+					loadPinned();
+					openPinnedTabs();
 					loadHistory(account);
 				}
 				panelDirty = true;
@@ -1154,6 +1183,11 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			.setTarget(target)
 			.setType(MenuAction.RUNELITE)
 			.onClick(e -> closeTab(c));
+		client.createMenuEntry(-1)
+			.setOption(isPinned(c) ? "Unpin" : "Pin")
+			.setTarget(target)
+			.setType(MenuAction.RUNELITE)
+			.onClick(e -> togglePin(c));
 
 		net.runelite.api.MenuEntry message = client.createMenuEntry(-1)
 			.setOption("Message")
@@ -1233,6 +1267,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			}
 		}
 		rebuildAllMessages();
+		openPinnedTabs();
 		panelDirty = true;
 	}
 
@@ -1575,6 +1610,234 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			}
 		}
 		panelDirty = true;
+	}
+
+	// ------------------------------------------------------------------ emojis
+
+	/**
+	 * The emoji for each word RuneLite's Emojis plugin turns into one (":)" to its icon), learned by watching
+	 * that plugin change chat messages, and kept so saved messages can show them later too. Messages are always
+	 * saved as typed; the emojis are only drawn while the Emojis plugin is on, like in the game's chat.
+	 */
+	private final Map<String, String> emojiIcons = new java.util.concurrent.ConcurrentHashMap<>();
+	private volatile boolean emojisOn;
+	private int emojiVersion;
+
+	private void loadEmojiIcons()
+	{
+		String json = configManager.getConfiguration(TabbedPmsConfig.GROUP, "emojiIcons");
+		if (json == null || json.isEmpty())
+		{
+			return;
+		}
+		try
+		{
+			Map<String, String> saved = gson.fromJson(json, new com.google.gson.reflect.TypeToken<Map<String, String>>()
+			{
+			}.getType());
+			if (saved != null && iconStore != null)
+			{
+				for (Map.Entry<String, String> e : saved.entrySet())
+				{
+					// Leave out any saved before its picture had loaded
+					if (!isBlank(iconStore.image(e.getValue())))
+					{
+						emojiIcons.put(e.getKey(), e.getValue());
+					}
+				}
+			}
+		}
+		catch (com.google.gson.JsonSyntaxException e)
+		{
+			log.debug("Ignoring unreadable emoji list", e);
+		}
+	}
+
+	private void updateEmojiState()
+	{
+		boolean on = false;
+		for (Plugin p : pluginManager.getPlugins())
+		{
+			if (p.getClass().getName().equals("net.runelite.client.plugins.emojis.EmojiPlugin"))
+			{
+				on = pluginManager.isPluginEnabled(p);
+				break;
+			}
+		}
+		emojisOn = on;
+		renderer.setEmojis(on ? this::emojiIndex : null, emojiVersion);
+		panelDirty = true;
+	}
+
+	@Subscribe
+	public void onPluginChanged(net.runelite.client.events.PluginChanged event)
+	{
+		if (event.getPlugin().getClass().getName().equals("net.runelite.client.plugins.emojis.EmojiPlugin"))
+		{
+			updateEmojiState();
+		}
+	}
+
+	/** No picture, or one with nothing visible in it (e.g. an emoji that hasn't loaded yet). */
+	private static boolean isBlank(@javax.annotation.Nullable java.awt.image.BufferedImage img)
+	{
+		if (img == null)
+		{
+			return true;
+		}
+		for (int y = 0; y < img.getHeight(); y++)
+		{
+			for (int x = 0; x < img.getWidth(); x++)
+			{
+				if ((img.getRGB(x, y) >>> 24) != 0)
+				{
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	/** Client thread: the chat icon index for an emoji word, or -1. */
+	private int emojiIndex(String word)
+	{
+		String name = emojiIcons.get(word);
+		return name != null && iconStore != null ? iconStore.index(name) : -1;
+	}
+
+	/**
+	 * After the Emojis plugin has changed a chat message (any chat, to learn quickly), note which words
+	 * became which emoji.
+	 */
+	/** Hears chat messages after the other plugins (the Emojis plugin among them) have changed them. */
+	public class EmojiLearner
+	{
+		@Subscribe(priority = -100)
+		public void onChatMessage(ChatMessage event)
+		{
+			learnEmojis(event);
+		}
+	}
+
+	private final EmojiLearner emojiLearner = new EmojiLearner();
+
+	private void learnEmojis(ChatMessage event)
+	{
+		if (!emojisOn || iconStore == null || event.getMessageNode() == null || event.getMessage() == null)
+		{
+			return;
+		}
+		String shown = event.getMessageNode().getValue();
+		if (shown == null || !shown.contains("<img="))
+		{
+			return;
+		}
+		String[] typed = event.getMessage().split(" ", -1);
+		String[] now = shown.split(" ", -1);
+		if (typed.length != now.length)
+		{
+			return;
+		}
+		for (int i = 0; i < typed.length; i++)
+		{
+			java.util.regex.Matcher m = EMOJI_TAG.matcher(now[i]);
+			if (typed[i].equals(now[i]) || !m.matches() || typed[i].contains("<img="))
+			{
+				continue;
+			}
+			String word = cleanMessage(typed[i]);
+			if (!word.isEmpty() && !emojiIcons.containsKey(word))
+			{
+				// The Emojis plugin may still be downloading the picture: pick it up once it's there
+				pendingEmojis.put(word, new int[]{Integer.parseInt(m.group(1)), 0});
+			}
+		}
+		learnPendingEmojis();
+	}
+
+	/** Emoji words waiting for their picture: word -> {chat icon index, ticks waited}. Client thread. */
+	private final Map<String, int[]> pendingEmojis = new HashMap<>();
+
+	private void learnPendingEmojis()
+	{
+		if (pendingEmojis.isEmpty() || iconStore == null)
+		{
+			return;
+		}
+		boolean learned = false;
+		for (java.util.Iterator<Map.Entry<String, int[]>> it = pendingEmojis.entrySet().iterator(); it.hasNext(); )
+		{
+			Map.Entry<String, int[]> e = it.next();
+			java.awt.image.BufferedImage img = renderer.iconImage(e.getValue()[0], false);
+			if (!isBlank(img))
+			{
+				String name = iconStore.keepImage(img);
+				if (name != null)
+				{
+					emojiIcons.put(e.getKey(), name);
+					learned = true;
+				}
+				it.remove();
+			}
+			else if (++e.getValue()[1] > 100)
+			{
+				// Give up after about a minute
+				it.remove();
+			}
+		}
+		if (learned)
+		{
+			emojiVersion++;
+			renderer.setEmojis(this::emojiIndex, emojiVersion);
+			configManager.setConfiguration(TabbedPmsConfig.GROUP, "emojiIcons", gson.toJson(new java.util.TreeMap<>(emojiIcons)));
+			panelDirty = true;
+		}
+	}
+
+	private static final java.util.regex.Pattern EMOJI_TAG = java.util.regex.Pattern.compile("<img=(\\d+)>");
+
+	/** Panel (EDT): the text with emoji words as {@code <icon=..>} tags, or null if there are none to show. */
+	@javax.annotation.Nullable
+	String withEmojis(String text)
+	{
+		if (!emojisOn || emojiIcons.isEmpty())
+		{
+			return null;
+		}
+		StringBuilder out = new StringBuilder();
+		boolean any = false;
+		String[] words = text.split(" ", -1);
+		for (int i = 0; i < words.length; i++)
+		{
+			String name = emojiIcons.get(words[i]);
+			if (name != null)
+			{
+				out.append("<icon=").append(name).append('>');
+				any = true;
+			}
+			else
+			{
+				out.append(words[i].replace("<", "<lt>").replace(">", "<gt>"));
+			}
+			if (i < words.length - 1)
+			{
+				out.append(' ');
+			}
+		}
+		return any ? out.toString() : null;
+	}
+
+	/** Panel (EDT): an icon kept from a chat command answer, or null. */
+	@javax.annotation.Nullable
+	java.awt.image.BufferedImage keptIcon(String name)
+	{
+		return iconStore != null ? iconStore.image(name) : null;
+	}
+
+	@javax.annotation.Nullable
+	Color commandHighlightColor()
+	{
+		return config.commandHighlightColor();
 	}
 
 	boolean tabsShown()
@@ -2027,10 +2290,12 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		noteWindowActivity();
 		Conversation conversation = getOrCreate(name);
 		conversation.add(message, MEMORY_MESSAGES);
+		conversation.setLastActivity(System.currentTimeMillis());
 
 		if (!openTabs.contains(conversation) && (message.isOutgoing() || config.openOnIncoming()))
 		{
 			openTabs.add(conversation);
+			orderTabs();
 		}
 
 		if (message.isOutgoing() && conversation != active)
@@ -2054,6 +2319,131 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		if (!message.isOutgoing() && !isShowing(conversation))
 		{
 			conversation.setUnread(conversation.getUnread() + 1);
+			notifier.notify(config.notifyOnPm(), "PM from " + conversation.getDisplayName() + ": " + message.getText());
+		}
+	}
+
+	// ------------------------------------------------------------------ pinned tabs
+
+	/** Display names of the pinned players (this account's), kept first and opened at login. */
+	private final List<String> pinned = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+	private static final String PINNED_KEY = "pinnedTabs";
+
+	boolean isPinned(Conversation c)
+	{
+		String key = Text.standardize(c.getDisplayName());
+		for (String name : pinned)
+		{
+			if (Text.standardize(name).equals(key))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private void loadPinned()
+	{
+		pinned.clear();
+		String saved = configManager.getRSProfileConfiguration(TabbedPmsConfig.GROUP, PINNED_KEY);
+		if (saved != null)
+		{
+			for (String name : saved.split(","))
+			{
+				if (!name.trim().isEmpty())
+				{
+					pinned.add(name.trim());
+				}
+			}
+		}
+	}
+
+	private void savePinned()
+	{
+		if (pinned.isEmpty())
+		{
+			configManager.unsetRSProfileConfiguration(TabbedPmsConfig.GROUP, PINNED_KEY);
+		}
+		else
+		{
+			configManager.setRSProfileConfiguration(TabbedPmsConfig.GROUP, PINNED_KEY, String.join(",", pinned));
+		}
+	}
+
+	/** Pinned players' tabs are open from the start. */
+	private synchronized void openPinnedTabs()
+	{
+		for (String name : pinned)
+		{
+			Conversation c = getOrCreate(name);
+			if (!openTabs.contains(c))
+			{
+				openTabs.add(c);
+			}
+		}
+		orderTabs();
+		panelDirty = true;
+	}
+
+	private synchronized void togglePin(Conversation c)
+	{
+		if (isPinned(c))
+		{
+			String key = Text.standardize(c.getDisplayName());
+			pinned.removeIf(name -> Text.standardize(name).equals(key));
+		}
+		else
+		{
+			pinned.add(c.getDisplayName());
+		}
+		savePinned();
+		orderTabs();
+	}
+
+	/** Pinned tabs first, otherwise in the order they are. */
+	private synchronized void orderTabs()
+	{
+		List<Conversation> first = new ArrayList<>();
+		List<Conversation> rest = new ArrayList<>();
+		for (Conversation c : openTabs)
+		{
+			c.setPinned(isPinned(c));
+			(c.isPinned() ? first : rest).add(c);
+		}
+		openTabs.clear();
+		openTabs.addAll(first);
+		openTabs.addAll(rest);
+	}
+
+	/** Moves a dragged tab to where another tab is, within the pinned or the unpinned ones. */
+	private synchronized void moveTab(Conversation dragged, Conversation onto)
+	{
+		int from = openTabs.indexOf(dragged);
+		int to = openTabs.indexOf(onto);
+		if (from < 0 || to < 0 || from == to || isPinned(dragged) != isPinned(onto))
+		{
+			return;
+		}
+		openTabs.remove(from);
+		openTabs.add(to, dragged);
+	}
+
+	/** Closes tabs nobody has used for a while (the "Close idle tabs after" setting). Client thread. */
+	private void closeIdleTabs()
+	{
+		int minutes = config.closeInactiveTabs();
+		if (minutes <= 0)
+		{
+			return;
+		}
+		long cutoff = System.currentTimeMillis() - minutes * 60_000L;
+		for (Conversation c : getOpenTabs())
+		{
+			if (c != getActive() && c.getUnread() == 0 && !isPinned(c) && c.getLastActivity() < cutoff)
+			{
+				closeTab(c);
+			}
 		}
 	}
 
@@ -2157,6 +2547,10 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	private void activate(Conversation conversation)
 	{
 		noteWindowActivity();
+		if (conversation != null)
+		{
+			conversation.setLastActivity(System.currentTimeMillis());
+		}
 		panelDirty = true;
 		active = conversation;
 		activeSelectedAt = System.nanoTime();
@@ -2294,6 +2688,51 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		return new TabSurface[]{chatboxOverlay, windowOverlay};
 	}
 
+	/** A tab pressed with the left button, to click it on release or drag it to another place. */
+	private TabHit pressedTab;
+	private Point pressedAt;
+	private boolean draggingTab;
+
+	/** @return true while a pressed tab is being dragged */
+	private boolean dragTab(Point p)
+	{
+		TabHit pressed = pressedTab;
+		if (pressed == null)
+		{
+			return false;
+		}
+		if (!draggingTab && pressedAt.distance(p) < 6)
+		{
+			return true;
+		}
+		draggingTab = true;
+		Conversation dragged = pressed.getConversation();
+		TabHit over = tabAt(p);
+		if (dragged != null && over != null && over.getArrow() == 0 && over.getConversation() != null
+			&& over.getConversation() != dragged)
+		{
+			moveTab(dragged, over.getConversation());
+		}
+		return true;
+	}
+
+	/** @return true if the release ended a press on a tab (clicking it, unless it was dragged) */
+	private boolean releaseTab(MouseEvent e)
+	{
+		TabHit pressed = pressedTab;
+		if (pressed == null || !SwingUtilities.isLeftMouseButton(e))
+		{
+			return false;
+		}
+		pressedTab = null;
+		if (!draggingTab)
+		{
+			clickTab(pressed.getConversation());
+		}
+		draggingTab = false;
+		return true;
+	}
+
 	private MouseEvent handleMousePress(MouseEvent e)
 	{
 		if (client.isMenuOpen())
@@ -2358,7 +2797,10 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 				}
 				else if (SwingUtilities.isLeftMouseButton(e))
 				{
-					clickTab(c);
+					// Clicked when the button is let go, unless the tab is dragged somewhere else first
+					pressedTab = hit;
+					pressedAt = p;
+					draggingTab = false;
 				}
 				e.consume();
 				return e;
@@ -2585,7 +3027,13 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 				if (!text.isEmpty() && !text.equals(p.message.getText()))
 				{
 					// Keep the colours the chat shows (e.g. the boss name and kill count highlighted)
-					String rich = answer.contains("<col") ? answer : null;
+					// and the item icons some plugins add (e.g. RuneProfile)
+					String rich = answer.contains("<col") || answer.contains("<img=") ? answer : null;
+					if (rich != null && iconStore != null)
+					{
+						// Keep the icons, so the saved message shows them in later sessions too
+						rich = iconStore.keep(rich);
+					}
 					PmMessage updated = new PmMessage(p.message.getTimestamp(), p.message.isOutgoing(), p.message.getPartner(), text, rich);
 					replaceMessage(p.name, p.message, updated);
 					p.message = updated;
