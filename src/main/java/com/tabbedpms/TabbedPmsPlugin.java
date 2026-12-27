@@ -172,6 +172,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	private volatile boolean panelDirty = true;
 	private GameState lastGameState;
 	private IconStore iconStore;
+	private Emojis emojis;
 	private int ticksSinceFriendRefresh;
 
 	// History on disk
@@ -391,9 +392,10 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			iconStore = new IconStore(client, renderer, null, executor);
 		}
 		renderer.setIconStore(iconStore);
-		loadEmojiIcons();
-		updateEmojiState();
-		eventBus.register(emojiLearner);
+		emojis = new Emojis(client, renderer, configManager, gson, pluginManager, iconStore, () -> panelDirty = true);
+		emojis.load();
+		emojis.updateState();
+		eventBus.register(emojis);
 
 		panel = new TabbedPmsPanel(this);
 		// Started on the login screen: show the log-in text straight away
@@ -425,7 +427,10 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	@Override
 	protected void shutDown()
 	{
-		eventBus.unregister(emojiLearner);
+		if (emojis != null)
+		{
+			eventBus.unregister(emojis);
+		}
 		overlayManager.remove(chatboxOverlay);
 		overlayManager.remove(windowOverlay);
 		keyManager.unregisterKeyListener(this);
@@ -665,9 +670,9 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	@Subscribe
 	public void onConfigChanged(ConfigChanged event)
 	{
-		if ("runelite".equals(event.getGroup()) && "emojiplugin".equals(event.getKey()))
+		if ("runelite".equals(event.getGroup()) && "emojiplugin".equals(event.getKey()) && emojis != null)
 		{
-			updateEmojiState();
+			emojis.updateState();
 		}
 		if (TabbedPmsConfig.GROUP.equals(event.getGroup()) && "hideSidebarIcon".equals(event.getKey()))
 		{
@@ -732,7 +737,10 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	{
 		readGameSplitChat();
 		trackOfflineTabs();
-		learnPendingEmojis();
+		if (emojis != null)
+		{
+			emojis.learnPending();
+		}
 		closeIdleTabs();
 
 		// Friends' worlds change without an event we can rely on, so refresh now and then
@@ -1657,217 +1665,20 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 
 	// ------------------------------------------------------------------ emojis
 
-	/**
-	 * The emoji for each word RuneLite's Emojis plugin turns into one (":)" to its icon), learned by watching
-	 * that plugin change chat messages, and kept so saved messages can show them later too. Messages are always
-	 * saved as typed; the emojis are only drawn while the Emojis plugin is on, like in the game's chat.
-	 */
-	private final Map<String, String> emojiIcons = new java.util.concurrent.ConcurrentHashMap<>();
-	private volatile boolean emojisOn;
-	private int emojiVersion;
-
-	private void loadEmojiIcons()
+	/** Panel (EDT): the text with emoji words as {@code <icon=..>} tags, or null if there are none to show. */
+	@javax.annotation.Nullable
+	String withEmojis(String text)
 	{
-		String json = configManager.getConfiguration(TabbedPmsConfig.GROUP, "emojiIcons");
-		if (json == null || json.isEmpty())
-		{
-			return;
-		}
-		try
-		{
-			Map<String, String> saved = gson.fromJson(json, new com.google.gson.reflect.TypeToken<Map<String, String>>()
-			{
-			}.getType());
-			if (saved != null && iconStore != null)
-			{
-				for (Map.Entry<String, String> e : saved.entrySet())
-				{
-					// Leave out any saved before its picture had loaded
-					if (!isBlank(iconStore.image(e.getValue())))
-					{
-						emojiIcons.put(e.getKey(), e.getValue());
-					}
-				}
-			}
-		}
-		catch (com.google.gson.JsonSyntaxException e)
-		{
-			log.debug("Ignoring unreadable emoji list", e);
-		}
-	}
-
-	private void updateEmojiState()
-	{
-		boolean on = false;
-		for (Plugin p : pluginManager.getPlugins())
-		{
-			if (p.getClass().getName().equals("net.runelite.client.plugins.emojis.EmojiPlugin"))
-			{
-				on = pluginManager.isPluginEnabled(p);
-				break;
-			}
-		}
-		emojisOn = on;
-		renderer.setEmojis(on ? this::emojiIndex : null, emojiVersion);
-		panelDirty = true;
+		return emojis != null ? emojis.withEmojis(text) : null;
 	}
 
 	@Subscribe
 	public void onPluginChanged(net.runelite.client.events.PluginChanged event)
 	{
-		if (event.getPlugin().getClass().getName().equals("net.runelite.client.plugins.emojis.EmojiPlugin"))
+		if (emojis != null && Emojis.isEmojiPlugin(event.getPlugin()))
 		{
-			updateEmojiState();
+			emojis.updateState();
 		}
-	}
-
-	/** No picture, or one with nothing visible in it (e.g. an emoji that hasn't loaded yet). */
-	private static boolean isBlank(@javax.annotation.Nullable java.awt.image.BufferedImage img)
-	{
-		if (img == null)
-		{
-			return true;
-		}
-		for (int y = 0; y < img.getHeight(); y++)
-		{
-			for (int x = 0; x < img.getWidth(); x++)
-			{
-				if ((img.getRGB(x, y) >>> 24) != 0)
-				{
-					return false;
-				}
-			}
-		}
-		return true;
-	}
-
-	/** Client thread: the chat icon index for an emoji word, or -1. */
-	private int emojiIndex(String word)
-	{
-		String name = emojiIcons.get(word);
-		return name != null && iconStore != null ? iconStore.index(name) : -1;
-	}
-
-	/**
-	 * After the Emojis plugin has changed a chat message (any chat, to learn quickly), note which words
-	 * became which emoji.
-	 */
-	/** Hears chat messages after the other plugins (the Emojis plugin among them) have changed them. */
-	public class EmojiLearner
-	{
-		@Subscribe(priority = -100)
-		public void onChatMessage(ChatMessage event)
-		{
-			learnEmojis(event);
-		}
-	}
-
-	private final EmojiLearner emojiLearner = new EmojiLearner();
-
-	private void learnEmojis(ChatMessage event)
-	{
-		if (!emojisOn || iconStore == null || event.getMessageNode() == null || event.getMessage() == null)
-		{
-			return;
-		}
-		String shown = event.getMessageNode().getValue();
-		if (shown == null || !shown.contains("<img="))
-		{
-			return;
-		}
-		String[] typed = event.getMessage().split(" ", -1);
-		String[] now = shown.split(" ", -1);
-		if (typed.length != now.length)
-		{
-			return;
-		}
-		for (int i = 0; i < typed.length; i++)
-		{
-			java.util.regex.Matcher m = EMOJI_TAG.matcher(now[i]);
-			if (typed[i].equals(now[i]) || !m.matches() || typed[i].contains("<img="))
-			{
-				continue;
-			}
-			String word = cleanMessage(typed[i]);
-			if (!word.isEmpty() && !emojiIcons.containsKey(word))
-			{
-				// The Emojis plugin may still be downloading the picture: pick it up once it's there
-				pendingEmojis.put(word, new int[]{Integer.parseInt(m.group(1)), 0});
-			}
-		}
-		learnPendingEmojis();
-	}
-
-	/** Emoji words waiting for their picture: word -> {chat icon index, ticks waited}. Client thread. */
-	private final Map<String, int[]> pendingEmojis = new HashMap<>();
-
-	private void learnPendingEmojis()
-	{
-		if (pendingEmojis.isEmpty() || iconStore == null)
-		{
-			return;
-		}
-		boolean learned = false;
-		for (java.util.Iterator<Map.Entry<String, int[]>> it = pendingEmojis.entrySet().iterator(); it.hasNext(); )
-		{
-			Map.Entry<String, int[]> e = it.next();
-			java.awt.image.BufferedImage img = renderer.iconImage(e.getValue()[0], false);
-			if (!isBlank(img))
-			{
-				String name = iconStore.keepImage(img);
-				if (name != null)
-				{
-					emojiIcons.put(e.getKey(), name);
-					learned = true;
-				}
-				it.remove();
-			}
-			else if (++e.getValue()[1] > 100)
-			{
-				// Give up after about a minute
-				it.remove();
-			}
-		}
-		if (learned)
-		{
-			emojiVersion++;
-			renderer.setEmojis(this::emojiIndex, emojiVersion);
-			configManager.setConfiguration(TabbedPmsConfig.GROUP, "emojiIcons", gson.toJson(new java.util.TreeMap<>(emojiIcons)));
-			panelDirty = true;
-		}
-	}
-
-	private static final java.util.regex.Pattern EMOJI_TAG = java.util.regex.Pattern.compile("<img=(\\d+)>");
-
-	/** Panel (EDT): the text with emoji words as {@code <icon=..>} tags, or null if there are none to show. */
-	@javax.annotation.Nullable
-	String withEmojis(String text)
-	{
-		if (!emojisOn || emojiIcons.isEmpty())
-		{
-			return null;
-		}
-		StringBuilder out = new StringBuilder();
-		boolean any = false;
-		String[] words = text.split(" ", -1);
-		for (int i = 0; i < words.length; i++)
-		{
-			String name = emojiIcons.get(words[i]);
-			if (name != null)
-			{
-				out.append("<icon=").append(name).append('>');
-				any = true;
-			}
-			else
-			{
-				out.append(words[i].replace("<", "<lt>").replace(">", "<gt>"));
-			}
-			if (i < words.length - 1)
-			{
-				out.append(' ');
-			}
-		}
-		return any ? out.toString() : null;
 	}
 
 	/** Panel (EDT): an icon kept from a chat command answer, or null. */
@@ -3153,7 +2964,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		panelDirty = true;
 	}
 
-	private static String cleanMessage(String raw)
+	static String cleanMessage(String raw)
 	{
 		if (raw == null)
 		{

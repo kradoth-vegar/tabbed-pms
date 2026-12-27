@@ -489,8 +489,24 @@ class PmRenderer
 			Math.round(from.getBlue() + (to.getBlue() - from.getBlue()) * t));
 	}
 
+	/** The "Tab opacity" setting, from 0 to 1. */
+	private float stoneOpacity()
+	{
+		return Math.max(0, Math.min(100, config.tabOpacity())) / 100f;
+	}
+
 	private void drawStone(Graphics2D g, @Nullable BufferedImage sprite, Rectangle r)
 	{
+		float opacity = stoneOpacity();
+		if (opacity <= 0f)
+		{
+			return;
+		}
+		java.awt.Composite old = g.getComposite();
+		if (opacity < 1f)
+		{
+			g.setComposite(java.awt.AlphaComposite.SrcOver.derive(opacity));
+		}
 		if (sprite != null)
 		{
 			drawNineSlice(g, sprite, r);
@@ -502,6 +518,7 @@ class PmRenderer
 			g.setColor(FALLBACK_BORDER);
 			g.drawRect(r.x, r.y, r.width - 1, r.height - 1);
 		}
+		g.setComposite(old);
 	}
 
 	/** A small stone button with a triangle; it pulses if an unread tab is hidden on that side. */
@@ -539,7 +556,13 @@ class PmRenderer
 	private void drawHighlight(Graphics2D g, @Nullable BufferedImage sprite, Rectangle r, int alpha)
 	{
 		java.awt.Composite old = g.getComposite();
-		g.setComposite(java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, alpha / 255f));
+		// See-through stones get a see-through highlight too
+		float a = alpha / 255f * stoneOpacity();
+		if (a <= 0f)
+		{
+			return;
+		}
+		g.setComposite(java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, a));
 		if (sprite != null)
 		{
 			drawNineSlice(g, tint(sprite, Color.WHITE), r);

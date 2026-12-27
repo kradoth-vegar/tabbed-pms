@@ -33,6 +33,8 @@ class PmWindowOverlay extends Overlay implements TabSurface
 	private volatile List<TabHit> tabHits = Collections.emptyList();
 	private final TabPager pager = new TabPager();
 	private volatile Rectangle historyBounds;
+	/** The picture the box is drawn on while it fades out. Client thread. */
+	private java.awt.image.BufferedImage fadeLayer;
 	/** The conversation lines with a player's name, in canvas coordinates, for their right-click menu. */
 	private volatile List<PmRenderer.LineHit> nameHits = Collections.emptyList();
 	private volatile Rectangle windowBounds;
@@ -405,11 +407,19 @@ class PmWindowOverlay extends Overlay implements TabSurface
 		}
 
 		// Fading: draw the box on its own layer, then fade it out from the top down
-		java.awt.image.BufferedImage layer = new java.awt.image.BufferedImage(size.width, size.height,
-			java.awt.image.BufferedImage.TYPE_INT_ARGB);
+		// One layer kept and reused for the whole fade, rather than a new picture every frame
+		java.awt.image.BufferedImage layer = fadeLayer;
+		if (layer == null || layer.getWidth() != size.width || layer.getHeight() != size.height)
+		{
+			layer = new java.awt.image.BufferedImage(size.width, size.height, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+			fadeLayer = layer;
+		}
 		Graphics2D lg = layer.createGraphics();
 		try
 		{
+			lg.setComposite(java.awt.AlphaComposite.Clear);
+			lg.fillRect(0, 0, size.width, size.height);
+			lg.setComposite(java.awt.AlphaComposite.SrcOver);
 			lg.setRenderingHints(g.getRenderingHints());
 			lg.setFont(g.getFont());
 			drawBox(lg, size, boxTop, boxBottom, active, mouse, offset);

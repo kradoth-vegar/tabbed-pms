@@ -92,7 +92,7 @@ in, and a line with the date separates messages from different days.
   conversation isn't on screen. Off by default.
 - **Close idle tabs after:** close tabs without messages for a while. Off by default; pinned tabs stay.
 - **Date lines:** a line with the date between messages from different days. On by default.
-- **All tab**, **Tabs**, **Minimized tabs**, **Fade messages**, **Show on new PM**, **Scrollbar** and
+- **All tab**, **Tabs**, **Minimized tabs**, **Fade messages**, **On new PM**, **Scrollbar** and
   **Open window on send** for the split window.
 - Colours for names, message text, chat command highlights, earlier sessions, tab text, the flashing, the hover
   box and the window.
