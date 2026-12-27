@@ -38,8 +38,8 @@ tabs always stay under the game's own interfaces, so they never cover the bank o
 
 ## The split window
 
-Prefer the tabs somewhere else? Turn on **Split window** to get the tabs and conversations in their
-own window, with an **All** tab for every message. Hold **Alt** and drag to move it, and drag the grip in the
+Prefer the tabs somewhere else? Turn on the game's own **Split friends private chat** setting, and the tabs and
+conversations get their own window instead, with an optional **All** tab for every message. Hold **Alt** and drag to move it, and drag the grip in the
 bottom-right corner to resize it. Click the open tab to minimise the window to just its tabs. Clicks on the
 message box go through to the game. The tabs can sit above or below the messages, and **Fade messages**
 lets the conversation fade out after a while without PMs, like the game's split chat. When a PM brings it
@@ -79,7 +79,7 @@ in, and a line with the date separates messages from different days.
 - **Tab lock:** a lock stone next to the tabs (or a hotkey you hold) so clicks meant for the game, in combat
   for example, don't open tabs. While locked, clicks go straight to the game.
 - **Private tab marks read:** tabs stop flashing while the game's own Private chat tab is open.
-- **Hide split PMs** and **Show PMs in normal chat:** decide where else private messages show up.
+- **Show PMs in normal chat:** with split private chat off, also show private messages in the game's own chat.
 - **Notify on PM:** a RuneLite notification (sound, flash, tray message) when a PM arrives while its
   conversation isn't on screen. Off by default.
 - **Close idle tabs after:** close tabs without messages for a while. Off by default; pinned tabs stay.

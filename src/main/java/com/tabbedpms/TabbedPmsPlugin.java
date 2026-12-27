@@ -543,7 +543,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 				button = i;
 			}
 		}
-		if (button < 0 || config.separateWindow())
+		if (button < 0 || isSplitWindow())
 		{
 			return;
 		}
@@ -722,6 +722,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	@Subscribe
 	public void onGameTick(GameTick tick)
 	{
+		readGameSplitChat();
 		trackOfflineTabs();
 		learnPendingEmojis();
 		closeIdleTabs();
@@ -1166,8 +1167,20 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	public void onMenuOpened(MenuOpened event)
 	{
 		net.runelite.api.Point m = client.getMouseCanvasPosition();
-		TabHit hit = tabAt(new Point(m.getX(), m.getY()));
-		if (hit == null || hit.getConversation() == null || hit.getArrow() != 0 || tabsLocked())
+		Point mouse = new Point(m.getX(), m.getY());
+		if (tabsLocked())
+		{
+			return;
+		}
+		// A player's line in the split window: the same name options as on a chat line
+		String linePlayer = isSplitWindow() && config.showTabs() ? windowOverlay.playerAt(mouse) : null;
+		if (linePlayer != null && tabAt(mouse) == null)
+		{
+			addPlayerOptions(linePlayer);
+			return;
+		}
+		TabHit hit = tabAt(mouse);
+		if (hit == null || hit.getConversation() == null || hit.getArrow() != 0)
 		{
 			return;
 		}
@@ -1200,6 +1213,28 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			.setParam1(InterfaceID.Chatbox.SCROLLAREA);
 		eventBus.post(new net.runelite.api.events.MenuEntryAdded(message));
 		// ...then make it our own option, handled here: it only opens the PM box, nothing is sent
+		message.setType(MenuAction.RUNELITE)
+			.setIdentifier(0)
+			.setParam1(0)
+			.onClick(e ->
+			{
+				openAndActivate(name);
+				openPmInterface(name);
+			});
+	}
+
+	/** "Message" plus what other plugins add for a player (Lookup and so on), as on a name in the chatbox. */
+	private void addPlayerOptions(String name)
+	{
+		String target = "<col=ff9040>" + name + "</col>";
+		net.runelite.api.MenuEntry message = client.createMenuEntry(-1)
+			.setOption("Message")
+			.setTarget(target)
+			.setType(MenuAction.CC_OP)
+			.setIdentifier(1)
+			.setParam0(-1)
+			.setParam1(InterfaceID.Chatbox.SCROLLAREA);
+		eventBus.post(new net.runelite.api.events.MenuEntryAdded(message));
 		message.setType(MenuAction.RUNELITE)
 			.setIdentifier(0)
 			.setParam1(0)
@@ -1851,7 +1886,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		openTab(key);
 		windowMinimized = false;
 		noteWindowActivity();
-		if (!config.separateWindow() && chatCollapsed)
+		if (!isSplitWindow() && chatCollapsed)
 		{
 			clientThread.invoke(this::expandChatbox);
 		}
@@ -1940,7 +1975,8 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		}
 
 		// With the tabs off the chat is left exactly as the game shows it
-		boolean hideSplit = config.hideSplitPms() && config.showTabs();
+		// The split window shows the PMs, so the game's own split lines above the chatbox never do
+		boolean hideSplit = config.showTabs();
 		setHidden(InterfaceID.PmChat.CONTAINER, hideSplit);
 
 		Widget chatArea = client.getWidget(InterfaceID.Chatbox.CHATAREA);
@@ -1958,7 +1994,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 				}
 			}
 		}
-		boolean tabsInChatbox = config.showTabs() && !config.separateWindow() && hasOpenTabs();
+		boolean tabsInChatbox = config.showTabs() && !isSplitWindow() && hasOpenTabs();
 
 		// Move the broadcast/news box and split PMs up so the tabs don't cover them
 		int shift = tabsInChatbox ? renderer.tabHeight() : 0;
@@ -2280,15 +2316,54 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 
 	// ------------------------------------------------------------------ state
 
+	/** The game's "Split friends private chat" setting, as last read on the client thread. */
+	private volatile boolean gameSplitChat;
+
+	/** Whether the tabs are in the split window: follows the game's "Split friends private chat" setting. */
+	boolean isSplitWindow()
+	{
+		return gameSplitChat;
+	}
+
+	@Subscribe
+	public void onVarbitChanged(net.runelite.api.events.VarbitChanged event)
+	{
+		if (event.getVarpId() == net.runelite.api.gameval.VarPlayerID.OPTION_PM)
+		{
+			readGameSplitChat();
+		}
+	}
+
+	/** Client thread. */
+	private void readGameSplitChat()
+	{
+		boolean split = client.getVarpValue(net.runelite.api.gameval.VarPlayerID.OPTION_PM) == 1;
+		if (split != gameSplitChat)
+		{
+			gameSplitChat = split;
+			// Switching places: let the chat lay itself out again
+			chatLayout = null;
+			panelDirty = true;
+		}
+	}
+
 	private synchronized void addMessage(String name, PmMessage message)
 	{
-		if (windowFading())
-		{
-			// Coming back from a fade: show just this and later messages, like the game's split chat
-			windowShowFrom = message.getTimestamp();
-		}
-		noteWindowActivity();
 		Conversation conversation = getOrCreate(name);
+		// The faded split window comes back for a message it shows: one in the open conversation, one you send
+		// (that opens its tab), or any message on the "All" tab. Another player's message only makes their tab
+		// flash, so the window doesn't come back showing a conversation that has nothing new.
+		boolean shownInWindow = message.isOutgoing() || conversation == active
+			|| (active == null && config.windowAllTab());
+		if (shownInWindow)
+		{
+			if (windowFading())
+			{
+				// Coming back from a fade: show just this and later messages, like the game's split chat
+				windowShowFrom = message.getTimestamp();
+			}
+			noteWindowActivity();
+		}
 		conversation.add(message, MEMORY_MESSAGES);
 		conversation.setLastActivity(System.currentTimeMillis());
 
@@ -2303,7 +2378,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			// Always show the tab of the player you just messaged
 			activate(conversation);
 		}
-		if (message.isOutgoing() && config.separateWindow() && config.openWindowOnSend())
+		if (message.isOutgoing() && isSplitWindow() && config.openWindowOnSend())
 		{
 			// ...and open the minimized PM window to show it
 			windowMinimized = false;
@@ -2454,7 +2529,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		{
 			return false;
 		}
-		return config.separateWindow() ? !windowMinimized : conversationInChatbox;
+		return isSplitWindow() ? !windowMinimized : conversationInChatbox;
 	}
 
 	/** Once the open conversation is on screen again, what it shows has been read. */
@@ -2564,7 +2639,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	private synchronized void clickTab(Conversation conversation)
 	{
 		windowShowFrom = 0;
-		if (config.separateWindow())
+		if (isSplitWindow())
 		{
 			// In the PM window, clicking the open tab minimizes the window to just its tabs
 			if (windowMinimized)

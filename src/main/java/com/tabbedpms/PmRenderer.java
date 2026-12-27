@@ -254,7 +254,8 @@ class PmRenderer
 
 		// Page through the tabs when there are more than allowed, or they don't fit
 		int maxVisible = Math.max(1, config.maxVisibleTabs());
-		boolean lockButton = config.tabLock() == TabLock.BUTTON;
+		// No lock to show with no player tabs to lock
+		boolean lockButton = config.tabLock() == TabLock.BUTTON && n > 0;
 		int lockSpace = lockButton ? LOCK_WIDTH + tabGap : 0;
 		boolean paging = n > maxVisible || allWidth + total + lockSpace > maxWidth;
 		int available = maxWidth - allWidth - lockSpace - (paging ? 2 * (ARROW_WIDTH + tabGap) : 0);
@@ -803,8 +804,37 @@ class PmRenderer
 		int end = lines.size() - scroll;
 		int start = Math.max(0, end - visible);
 		int baseline = bottomBaseline;
+		// Whose line each drawn line is (a wrapped message's later lines belong to its first), for right-clicks
+		String[] players = new String[end - start];
+		String player = null;
+		for (int i = 0; i < end; i++)
+		{
+			boolean named = false;
+			for (Run run : lines.get(i))
+			{
+				if (run.getPlayer() != null || (run.getText() != null && run.getText().endsWith(": ") && run.getIcon() < 0))
+				{
+					player = run.getPlayer();
+					named = true;
+					break;
+				}
+			}
+			if (!named && lines.get(i).size() == 1 && lines.get(i).get(0).getColor() == DATE_COLOR)
+			{
+				player = null;
+			}
+			if (i >= start)
+			{
+				players[i - start] = player;
+			}
+		}
+		lineHits.clear();
 		for (int i = end - 1; i >= start; i--)
 		{
+			if (players[i - start] != null)
+			{
+				lineHits.add(new LineHit(new Rectangle(area.x, baseline - lineHeight + 3, area.width, lineHeight), players[i - start]));
+			}
 			int x = area.x + leftPad;
 			for (Run run : lines.get(i))
 			{
@@ -906,7 +936,7 @@ class PmRenderer
 				{
 					runs.add(new Run("", m.isOutgoing() ? outName : inName, icon));
 				}
-				runs.add(m.isOutgoing() ? new Run(own + ": ", outName) : new Run(m.getPartner() + ": ", inName));
+				runs.add(m.isOutgoing() ? new Run(own + ": ", outName) : new Run(m.getPartner() + ": ", inName, -1, m.getPartner()));
 			}
 			else
 			{
@@ -915,7 +945,7 @@ class PmRenderer
 				{
 					runs.add(new Run("", m.isOutgoing() ? outName : inName, partnerIcon));
 				}
-				runs.add(new Run(m.getPartner() + ": ", m.isOutgoing() ? outName : inName));
+				runs.add(new Run(m.getPartner() + ": ", m.isOutgoing() ? outName : inName, -1, m.getPartner()));
 			}
 			if (old)
 			{
@@ -1164,7 +1194,7 @@ class PmRenderer
 				{
 					if (current.length() > 0)
 					{
-						line.add(new Run(current.toString(), run.getColor()));
+						line.add(new Run(current.toString(), run.getColor(), -1, run.getPlayer()));
 						current.setLength(0);
 					}
 					out.add(line);
@@ -1181,7 +1211,7 @@ class PmRenderer
 					{
 						cut++;
 					}
-					out.add(Collections.singletonList(new Run(word.substring(0, cut), run.getColor())));
+					out.add(Collections.singletonList(new Run(word.substring(0, cut), run.getColor(), -1, run.getPlayer())));
 					word = word.substring(cut);
 					ww = fm.applyAsInt(word);
 				}
@@ -1191,7 +1221,7 @@ class PmRenderer
 			}
 			if (current.length() > 0)
 			{
-				line.add(new Run(current.toString(), run.getColor()));
+				line.add(new Run(current.toString(), run.getColor(), -1, run.getPlayer()));
 			}
 		}
 		if (!line.isEmpty())
@@ -1241,6 +1271,17 @@ class PmRenderer
 		g.drawString(text, x, y);
 	}
 
+	/** A drawn line and whose it is, in the coordinates it was drawn in. */
+	@Value
+	static class LineHit
+	{
+		Rectangle bounds;
+		String player;
+	}
+
+	/** The lines the last drawMessages call drew with a player's name. Client thread. */
+	final List<LineHit> lineHits = new ArrayList<>();
+
 	@Value
 	@lombok.AllArgsConstructor
 	static class Run
@@ -1249,10 +1290,17 @@ class PmRenderer
 		Color color;
 		/** A chat icon drawn instead of text, or -1. */
 		int icon;
+		/** On the other player's name: whose line it is, for their right-click menu. */
+		String player;
 
 		Run(String text, Color color)
 		{
-			this(text, color, -1);
+			this(text, color, -1, null);
+		}
+
+		Run(String text, Color color, int icon)
+		{
+			this(text, color, icon, null);
 		}
 	}
 

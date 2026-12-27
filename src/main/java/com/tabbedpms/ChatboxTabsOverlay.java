@@ -101,7 +101,7 @@ class ChatboxTabsOverlay extends Overlay implements TabSurface
 	{
 		List<Conversation> tabs = plugin.getOpenTabs();
 		Widget controls = client.getWidget(InterfaceID.Chatbox.CONTROLS);
-		if (!config.showTabs() || config.separateWindow() || tabs.isEmpty() || controls == null || controls.isHidden())
+		if (!config.showTabs() || plugin.isSplitWindow() || tabs.isEmpty() || controls == null || controls.isHidden())
 		{
 			tabHits = Collections.emptyList();
 			historyBounds = null;

@@ -15,7 +15,9 @@ public interface TabbedPmsConfig extends Config
 
 	@ConfigSection(
 		name = "Split window",
-		description = "Show the PM tabs and conversations in their own window instead of above the chatbox",
+		description = "When the game's \"Split friends private chat\" setting is on, the PM tabs and conversations get "
+			+ "their own window instead of sitting above the chatbox. Hold Alt and drag to move it, and drag the grip "
+			+ "in its corner to resize it",
 		position = 13
 	)
 	String windowSection = "window";
@@ -174,17 +176,7 @@ public interface TabbedPmsConfig extends Config
 		return true;
 	}
 
-	@ConfigItem(
-		keyName = "separateWindow",
-		name = "Split window",
-		description = "Show the PM tabs in their own window instead of above the chatbox. Hold Alt and drag to move the window, and drag the grip in its corner to resize it",
-		position = 0,
-		section = windowSection
-	)
-	default boolean separateWindow()
-	{
-		return false;
-	}
+
 
 	@ConfigItem(
 		keyName = "openWindowOnSend",
@@ -199,6 +191,19 @@ public interface TabbedPmsConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "windowAllTab",
+		name = "All tab",
+		description = "Show an \"All\" tab in the split window with every private message. Without it, the window "
+			+ "shows just its tabs until you open a player's tab",
+		position = 2,
+		section = windowSection
+	)
+	default boolean windowAllTab()
+	{
+		return true;
+	}
+
+	@ConfigItem(
 		keyName = "windowTabs",
 		name = "Tabs",
 		description = "Where the tabs go in the open split window: above the messages, or below them",
@@ -207,7 +212,7 @@ public interface TabbedPmsConfig extends Config
 	)
 	default MinimizedTabs windowTabs()
 	{
-		return MinimizedTabs.TOP;
+		return MinimizedTabs.BOTTOM;
 	}
 
 	@ConfigItem(
@@ -220,7 +225,7 @@ public interface TabbedPmsConfig extends Config
 	)
 	default MinimizedTabs minimizedTabs()
 	{
-		return MinimizedTabs.TOP;
+		return MinimizedTabs.BOTTOM;
 	}
 
 	@ConfigItem(
@@ -346,21 +351,12 @@ public interface TabbedPmsConfig extends Config
 		return true;
 	}
 
-	@ConfigItem(
-		keyName = "hideSplitPms",
-		name = "Hide split PMs",
-		description = "Hide the private messages the game shows above the chatbox when 'Split friends private chat' is on. The messages still show in the tabs",
-		position = 4
-	)
-	default boolean hideSplitPms()
-	{
-		return true;
-	}
 
 	@ConfigItem(
 		keyName = "showInNormalChat",
 		name = "Show PMs in normal chat",
-		description = "Also show private messages in the normal chat (All/Private). Only applies when 'Split friends private chat' is off in the game settings",
+		description = "Also show private messages in the normal chat (All/Private) when 'Split friends private chat' "
+			+ "is off in the game settings. With it on, the split window shows them instead",
 		position = 5
 	)
 	default boolean showInNormalChat()
@@ -547,7 +543,7 @@ public interface TabbedPmsConfig extends Config
 	)
 	default Color windowBackground()
 	{
-		return new Color(30, 27, 22, 235);
+		return new Color(30, 27, 22, 0);
 	}
 
 	@Alpha

@@ -33,6 +33,8 @@ class PmWindowOverlay extends Overlay implements TabSurface
 	private volatile List<TabHit> tabHits = Collections.emptyList();
 	private final TabPager pager = new TabPager();
 	private volatile Rectangle historyBounds;
+	/** The conversation lines with a player's name, in canvas coordinates, for their right-click menu. */
+	private volatile List<PmRenderer.LineHit> nameHits = Collections.emptyList();
 	private volatile Rectangle windowBounds;
 	/** The resize grip in the bottom-right corner, in canvas coordinates. */
 	private volatile Rectangle gripBounds;
@@ -167,6 +169,19 @@ class PmWindowOverlay extends Overlay implements TabSurface
 		pager.first = Math.max(0, pager.first + delta);
 	}
 
+	/** The player whose conversation line is at this canvas point, or null. */
+	String playerAt(Point p)
+	{
+		for (PmRenderer.LineHit hit : nameHits)
+		{
+			if (hit.getBounds().contains(p))
+			{
+				return hit.getPlayer();
+			}
+		}
+		return null;
+	}
+
 	@Override
 	public boolean isOverHistory(Point p)
 	{
@@ -191,7 +206,7 @@ class PmWindowOverlay extends Overlay implements TabSurface
 	@Override
 	public Dimension render(Graphics2D g)
 	{
-		if (!config.separateWindow() || !config.showTabs())
+		if (!plugin.isSplitWindow() || !config.showTabs())
 		{
 			tabHits = Collections.emptyList();
 			historyBounds = null;
@@ -210,13 +225,14 @@ class PmWindowOverlay extends Overlay implements TabSurface
 		{
 			g.translate(-location.x, -location.y);
 		}
+		drawMoveOutline(g);
 		// A dynamic overlay: it draws where it likes and RuneLite doesn't move it
 		return null;
 	}
 
 	private void drawWindow(Graphics2D g, Point location, Dimension stored)
 	{
-		if (!config.separateWindow() || !config.showTabs())
+		if (!plugin.isSplitWindow() || !config.showTabs())
 		{
 			tabHits = Collections.emptyList();
 			historyBounds = null;
@@ -229,7 +245,8 @@ class PmWindowOverlay extends Overlay implements TabSurface
 		origin = location;
 
 		int tabHeight = renderer.tabHeight();
-		boolean minimized = plugin.isWindowMinimized();
+		// Without the "All" tab there is nothing to show until a player's tab is open
+		boolean minimized = plugin.isWindowMinimized() || (!config.windowAllTab() && plugin.getActive() == null);
 		int shiftY = 0;
 		if (minimized)
 		{
@@ -257,29 +274,15 @@ class PmWindowOverlay extends Overlay implements TabSurface
 		int tabsY = tabsBelow ? size.height - PAD - tabHeight : PAD;
 
 		float alpha = minimized ? 1f : plugin.windowMessageAlpha();
-		java.awt.Composite normal = g.getComposite();
-		java.awt.Composite faded = alpha < 1f ? java.awt.AlphaComposite.SrcOver.derive(alpha) : normal;
-
-		if (!minimized && alpha > 0f)
-		{
-			g.setComposite(faded);
-			g.setColor(config.windowBackground());
-			g.fillRect(0, boxTop, size.width, boxBottom - boxTop);
-			Color border = config.windowBorder();
-			if (border.getAlpha() > 0)
-			{
-				g.setColor(border);
-				g.drawRect(0, boxTop, size.width - 1, boxBottom - boxTop - 1);
-			}
-			g.setComposite(normal);
-		}
 
 		Conversation active = plugin.getActive();
-		tabHits = InterfaceCover.uncovered(client, renderer.drawTabs(g, plugin.getOpenTabs(), active, true,
+		tabHits = InterfaceCover.uncovered(client, renderer.drawTabs(g, plugin.getOpenTabs(), active, config.windowAllTab(),
 			PAD, tabsY, size.width - PAD * 2, tabHeight, mouse, offset, pager));
 		plugin.showNoteTooltip(tabHits);
 
 		windowBounds = new Rectangle(offset.x, offset.y, size.width, size.height);
+		// Names only take a right-click while the conversation is fully shown
+		nameHits = Collections.emptyList();
 		if (minimized || alpha <= 0f)
 		{
 			// Nothing to scroll or resize while it's minimized or faded out
@@ -289,38 +292,101 @@ class PmWindowOverlay extends Overlay implements TabSurface
 			return;
 		}
 
-		g.setComposite(faded);
+		if (alpha >= 1f)
+		{
+			drawBox(g, size, boxTop, boxBottom, active, mouse, offset);
+			List<PmRenderer.LineHit> hits = new java.util.ArrayList<>();
+			for (PmRenderer.LineHit hit : renderer.lineHits)
+			{
+				Rectangle r = new Rectangle(hit.getBounds());
+				r.translate(offset.x, offset.y);
+				hits.add(new PmRenderer.LineHit(r, hit.getPlayer()));
+			}
+			nameHits = hits;
+			return;
+		}
+
+		// Fading: draw the box on its own layer, then fade it out from the top down
+		java.awt.image.BufferedImage layer = new java.awt.image.BufferedImage(size.width, size.height,
+			java.awt.image.BufferedImage.TYPE_INT_ARGB);
+		Graphics2D lg = layer.createGraphics();
 		try
 		{
-			Rectangle area = new Rectangle(PAD, boxTop + PAD, size.width - PAD * 2, boxBottom - boxTop - PAD * 2);
-			boolean scrollbar = config.windowScrollbar();
-			List<List<PmRenderer.Run>> lines = renderer.lines(cache, active, plugin.getAllMessages(), plugin.getAllVersion(),
-				area.width - (scrollbar ? 12 : 6), true,
-				plugin.windowShowFrom());
-			String hint = active == null
-				? "No private messages yet."
-				: "No messages with " + active.getDisplayName() + " yet. Press Tab to send one.";
-			int maxScroll = renderer.drawMessages(g, area, lines, plugin.getScrollOffset(), hint, scrollbar);
-			plugin.clampScroll(maxScroll);
+			lg.setRenderingHints(g.getRenderingHints());
+			lg.setFont(g.getFont());
+			drawBox(lg, size, boxTop, boxBottom, active, mouse, offset);
 
-			historyBounds = new Rectangle(area.x + offset.x, area.y + offset.y, area.width, area.height - GRIP);
-
-			// A grip in the box's bottom-right corner to resize the window by dragging it,
-			// just left of the scrollbar (drawn 5 px in from the message area's right edge), or in the corner without one
-			int scrollbarX = scrollbar ? area.x + area.width - 5 : area.x + area.width + 1;
-			Rectangle grip = new Rectangle(scrollbarX - GRIP - 1, boxBottom - GRIP - 1, GRIP, GRIP);
-			boolean gripHover = grip.contains(mouse) || resizeStart != null;
-			g.setColor(gripHover ? new Color(255, 255, 255, 200) : new Color(200, 190, 170, 140));
-			for (int i = 3; i <= GRIP - 2; i += 3)
-			{
-				g.drawLine(grip.x + GRIP - 2, grip.y + i, grip.x + i, grip.y + GRIP - 2);
-			}
-			gripBounds = new Rectangle(grip.x + offset.x, grip.y + offset.y, GRIP, GRIP);
+			// The fade moves down as it goes on: transparent above "edge", see-through to solid over a band below it
+			float progress = 1f - alpha;
+			float band = 0.35f;
+			float edge = (progress * (1f + band) - band) * size.height;
+			float bandEnd = edge + band * size.height;
+			lg.setComposite(java.awt.AlphaComposite.DstIn);
+			lg.setPaint(new java.awt.GradientPaint(0, edge, new Color(0, 0, 0, 0), 0, bandEnd, new Color(0, 0, 0, 255)));
+			lg.fillRect(0, 0, size.width, size.height);
 		}
 		finally
 		{
-			g.setComposite(normal);
+			lg.dispose();
 		}
+		g.drawImage(layer, 0, 0, null);
+	}
+
+	/** The message box: background, border, the conversation and the resize grip. */
+	private void drawBox(Graphics2D g, Dimension size, int boxTop, int boxBottom, Conversation active, Point mouse, Point offset)
+	{
+		g.setColor(config.windowBackground());
+		g.fillRect(0, boxTop, size.width, boxBottom - boxTop);
+		Color border = config.windowBorder();
+		if (border.getAlpha() > 0)
+		{
+			g.setColor(border);
+			g.drawRect(0, boxTop, size.width - 1, boxBottom - boxTop - 1);
+		}
+
+		Rectangle area = new Rectangle(PAD, boxTop + PAD, size.width - PAD * 2, boxBottom - boxTop - PAD * 2);
+		boolean scrollbar = config.windowScrollbar();
+		List<List<PmRenderer.Run>> lines = renderer.lines(cache, active, plugin.getAllMessages(), plugin.getAllVersion(),
+			area.width - (scrollbar ? 12 : 6), true,
+			plugin.windowShowFrom());
+		// No hint while older messages are only left out after a fade
+		String hint = plugin.windowShowFrom() > 0 ? ""
+			: active == null
+			? "No private messages yet."
+			: "No messages with " + active.getDisplayName() + " yet. Press Tab to send one.";
+		int maxScroll = renderer.drawMessages(g, area, lines, plugin.getScrollOffset(), hint, scrollbar);
+		plugin.clampScroll(maxScroll);
+
+		historyBounds = new Rectangle(area.x + offset.x, area.y + offset.y, area.width, area.height - GRIP);
+
+		// A grip in the box's bottom-right corner to resize the window by dragging it,
+		// just left of the scrollbar (drawn 5 px in from the message area's right edge), or in the corner without one
+		int scrollbarX = scrollbar ? area.x + area.width - 5 : area.x + area.width + 1;
+		Rectangle grip = new Rectangle(scrollbarX - GRIP - 1, boxBottom - GRIP - 1, GRIP, GRIP);
+		boolean gripHover = grip.contains(mouse) || resizeStart != null;
+		g.setColor(gripHover ? new Color(255, 255, 255, 200) : new Color(200, 190, 170, 140));
+		for (int i = 3; i <= GRIP - 2; i += 3)
+		{
+			g.drawLine(grip.x + GRIP - 2, grip.y + i, grip.x + i, grip.y + GRIP - 2);
+		}
+		gripBounds = new Rectangle(grip.x + offset.x, grip.y + offset.y, GRIP, GRIP);
+	}
+
+	private static final Color MOVE_OUTLINE = new Color(255, 255, 0, 100);
+	private static final Color MOVE_OUTLINE_ACTIVE = new Color(255, 255, 0, 200);
+
+	/** While Alt is held, outline the window like RuneLite outlines the overlays it lets you move. */
+	private void drawMoveOutline(Graphics2D g)
+	{
+		Rectangle window = windowBounds;
+		if (window == null || !client.isKeyPressed(net.runelite.api.KeyCode.KC_ALT))
+		{
+			return;
+		}
+		net.runelite.api.Point m = client.getMouseCanvasPosition();
+		boolean active = moveStart != null || window.contains(m.getX(), m.getY());
+		g.setColor(active ? MOVE_OUTLINE_ACTIVE : MOVE_OUTLINE);
+		g.drawRect(window.x, window.y, window.width - 1, window.height - 1);
 	}
 
 	/** @return true if the press was on the resize grip */
