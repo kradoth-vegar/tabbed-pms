@@ -44,7 +44,8 @@ see the window outlined, like RuneLite's other movable boxes, and drag to move i
 bottom-right corner to resize it. Until you move it, it sits right above the chatbox with its tabs where they'd
 be without split chat; once moved, it keeps its distance to the nearest corner of the game window, so it stays
 clear of the chatbox when you resize RuneLite. **Alt + right-click** puts it back in its default place. Click
-the open tab to minimise the window to just its tabs.
+the open tab to minimise the window to just its tabs. After logging in it starts minimised, so old messages
+only show once you click **All** or a player's tab.
 
 Clicks on the message box go through to the game, and right-clicking a player's line gives the same options
 as a name in the chatbox. The tabs can sit above or below the messages, and **Fade messages** lets the

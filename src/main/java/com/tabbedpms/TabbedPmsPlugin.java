@@ -156,7 +156,8 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	private int scrollOffset;
 	/** The separate PM window is collapsed to just its tabs. */
 	@Getter
-	private volatile boolean windowMinimized;
+	/** Starts minimized: nothing shows in the split window until you pick a tab ("All" included). */
+	private volatile boolean windowMinimized = true;
 
 	// Side panel
 	private TabbedPmsPanel panel;
@@ -459,6 +460,8 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			openTabs.clear();
 			active = null;
 			scrollOffset = 0;
+			// A new login starts with the split window minimized; click "All" or a tab to see messages
+			windowMinimized = true;
 		}
 		allMessages.clear();
 		allVersion++;
