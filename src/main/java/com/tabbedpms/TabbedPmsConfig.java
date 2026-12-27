@@ -67,6 +67,17 @@ public interface TabbedPmsConfig extends Config
 		return -1;
 	}
 
+	/**
+	 * Which corner of the game window the split window keeps its distance to (windowX/windowY are then the
+	 * distances from that corner's edges): bit 1 = right edge, bit 2 = bottom edge. -1: windowX/windowY are
+	 * the top-left corner, as saved by older versions.
+	 */
+	@ConfigItem(keyName = "windowAnchor", name = "", description = "", hidden = true)
+	default int windowAnchor()
+	{
+		return -1;
+	}
+
 	@ConfigItem(keyName = "windowWidth", name = "", description = "", hidden = true)
 	default int windowWidth()
 	{

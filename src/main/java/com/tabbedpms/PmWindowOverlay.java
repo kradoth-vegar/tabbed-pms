@@ -41,6 +41,7 @@ class PmWindowOverlay extends Overlay implements TabSurface
 	private static final int GRIP = 12;
 	private Point resizeStart;
 	private Dimension resizeStartSize;
+	private volatile Point resizeStartLocation;
 	private Point moveStart;
 	private Point moveStartLocation;
 	/** Size and place while being dragged; otherwise they come from the config. */
@@ -86,17 +87,37 @@ class PmWindowOverlay extends Overlay implements TabSurface
 		return preferred != null ? preferred : DEFAULT_SIZE;
 	}
 
+	private static final int ANCHOR_RIGHT = 1;
+	private static final int ANCHOR_BOTTOM = 2;
+
 	private Point currentLocation(Dimension size)
 	{
 		Point drag = dragLocation;
+		Point resizing = resizeStartLocation;
 		Point p;
 		if (drag != null)
 		{
 			p = drag;
 		}
+		else if (resizing != null)
+		{
+			// Grow from where it was while the grip is dragged
+			p = resizing;
+		}
+		else if (config.windowX() >= 0 && config.windowY() >= 0 && config.windowAnchor() >= 0)
+		{
+			// Kept at its distance from the nearest corner, so it stays put relative to the chatbox and the
+			// other side panels when the game window is resized
+			int anchor = config.windowAnchor();
+			int x = (anchor & ANCHOR_RIGHT) != 0 ? client.getCanvasWidth() - size.width - config.windowX() : config.windowX();
+			int y = (anchor & ANCHOR_BOTTOM) != 0 ? client.getCanvasHeight() - size.height - config.windowY() : config.windowY();
+			p = new Point(x, y);
+		}
 		else if (config.windowX() >= 0 && config.windowY() >= 0)
 		{
+			// Saved by an older version as a top-left corner: keep it, and from now on keep it anchored
 			p = new Point(config.windowX(), config.windowY());
+			saveAnchored(p, size);
 		}
 		else if (getPreferredLocation() != null)
 		{
@@ -143,8 +164,7 @@ class PmWindowOverlay extends Overlay implements TabSurface
 			return false;
 		}
 		Point at = origin != null ? origin : dragLocation;
-		configManager.setConfiguration(TabbedPmsConfig.GROUP, "windowX", at.x);
-		configManager.setConfiguration(TabbedPmsConfig.GROUP, "windowY", at.y);
+		saveAnchored(at, currentSize());
 		moveStart = null;
 		moveStartLocation = null;
 		dragLocation = null;
@@ -277,7 +297,9 @@ class PmWindowOverlay extends Overlay implements TabSurface
 
 		Conversation active = plugin.getActive();
 		tabHits = InterfaceCover.uncovered(client, renderer.drawTabs(g, plugin.getOpenTabs(), active, config.windowAllTab(),
-			PAD, tabsY, size.width - PAD * 2, tabHeight, mouse, offset, pager));
+			PAD, tabsY, size.width - PAD * 2, tabHeight, mouse, offset, pager,
+			// Minimized, no conversation shows, so no tab looks selected (the open one still reopens on a click)
+			!minimized));
 		plugin.showNoteTooltip(tabHits);
 
 		windowBounds = new Rectangle(offset.x, offset.y, size.width, size.height);
@@ -400,6 +422,7 @@ class PmWindowOverlay extends Overlay implements TabSurface
 		}
 		resizeStart = p;
 		resizeStartSize = window.getSize();
+		resizeStartLocation = origin;
 		return true;
 	}
 
@@ -424,14 +447,47 @@ class PmWindowOverlay extends Overlay implements TabSurface
 			return false;
 		}
 		Dimension size = dragSize;
+		Point at = resizeStartLocation;
 		if (size != null)
 		{
 			configManager.setConfiguration(TabbedPmsConfig.GROUP, "windowWidth", size.width);
 			configManager.setConfiguration(TabbedPmsConfig.GROUP, "windowHeight", size.height);
+			if (at != null)
+			{
+				// Same place on screen, measured from the corner that suits the new size
+				saveAnchored(at, size);
+			}
 		}
 		resizeStart = null;
 		resizeStartSize = null;
+		resizeStartLocation = null;
 		dragSize = null;
 		return true;
+	}
+
+	/**
+	 * Saves the window's place as distances from the game window corner nearest to it, so it keeps that
+	 * distance (and stays clear of the chatbox) when the game window changes size.
+	 */
+	private void saveAnchored(Point topLeft, Dimension size)
+	{
+		int canvasW = client.getCanvasWidth();
+		int canvasH = client.getCanvasHeight();
+		int anchor = 0;
+		int x = topLeft.x;
+		int y = topLeft.y;
+		if (topLeft.x + size.width / 2 > canvasW / 2)
+		{
+			anchor |= ANCHOR_RIGHT;
+			x = canvasW - size.width - topLeft.x;
+		}
+		if (topLeft.y + size.height / 2 > canvasH / 2)
+		{
+			anchor |= ANCHOR_BOTTOM;
+			y = canvasH - size.height - topLeft.y;
+		}
+		configManager.setConfiguration(TabbedPmsConfig.GROUP, "windowX", Math.max(0, x));
+		configManager.setConfiguration(TabbedPmsConfig.GROUP, "windowY", Math.max(0, y));
+		configManager.setConfiguration(TabbedPmsConfig.GROUP, "windowAnchor", anchor);
 	}
 }

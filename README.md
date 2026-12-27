@@ -39,11 +39,16 @@ tabs always stay under the game's own interfaces, so they never cover the bank o
 ## The split window
 
 Prefer the tabs somewhere else? Turn on the game's own **Split friends private chat** setting, and the tabs and
-conversations get their own window instead, with an optional **All** tab for every message. Hold **Alt** and drag to move it, and drag the grip in the
-bottom-right corner to resize it. Click the open tab to minimise the window to just its tabs. Clicks on the
-message box go through to the game. The tabs can sit above or below the messages, and **Fade messages**
-lets the conversation fade out after a while without PMs, like the game's split chat. When a PM brings it
-back, you can choose to see just the new messages or the whole conversation. The scrollbar is optional.
+conversations get their own window instead, with an optional **All** tab for every message. Hold **Alt** to
+see the window outlined, like RuneLite's other movable boxes, and drag to move it; drag the grip in the
+bottom-right corner to resize it. It keeps its distance to the nearest corner of the game window, so it stays
+clear of the chatbox when you resize RuneLite. Click the open tab to minimise the window to just its tabs.
+
+Clicks on the message box go through to the game, and right-clicking a player's line gives the same options
+as a name in the chatbox. The tabs can sit above or below the messages, and **Fade messages** lets the
+conversation fade out from the top down after a while without PMs, like the game's split chat. Only a PM in
+the conversation you're looking at brings it back, and you can choose to see just the new messages or the
+whole conversation. The scrollbar is optional.
 
 ![The split window](docs/window.png)
 
@@ -52,7 +57,7 @@ back, you can choose to see just the new messages or the whole conversation. The
 The Tabbed Private Messages icon in the RuneLite sidebar opens a panel with all your conversations, newest first. It
 shows which friends are online and on which world, and how many unread messages each conversation has. You
 can search every message you've saved, load older messages, and start a new message from a list of online
-friends.
+friends. Under a conversation, **Open tab** shows it in the tabs and **Reply (Tab)** opens the game's PM box.
 
 Your history is saved per account on your own computer, in `.runelite/plugin-data/tabbed-pms`. Nothing is
 sent anywhere. Keep it unlimited or set a limit in the settings. If you only want the history and the panel,
@@ -83,8 +88,9 @@ in, and a line with the date separates messages from different days.
 - **Notify on PM:** a RuneLite notification (sound, flash, tray message) when a PM arrives while its
   conversation isn't on screen. Off by default.
 - **Close idle tabs after:** close tabs without messages for a while. Off by default; pinned tabs stay.
-- **Tabs**, **Minimized tabs**, **Fade messages**, **Show on new PM**, **Scrollbar** and **Open window on send**
-  for the split window.
+- **Date lines:** a line with the date between messages from different days. On by default.
+- **All tab**, **Tabs**, **Minimized tabs**, **Fade messages**, **Show on new PM**, **Scrollbar** and
+  **Open window on send** for the split window.
 - Colours for names, message text, chat command highlights, earlier sessions, tab text, the flashing, the hover
   box and the window.
 

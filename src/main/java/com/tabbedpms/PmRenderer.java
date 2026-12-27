@@ -238,6 +238,13 @@ class PmRenderer
 	List<TabHit> drawTabs(Graphics2D g, List<Conversation> tabs, @Nullable Conversation active, boolean withAll,
 		int x, int y, int maxWidth, int height, Point mouse, Point offset, TabPager pager)
 	{
+		return drawTabs(g, tabs, active, withAll, x, y, maxWidth, height, mouse, offset, pager, true);
+	}
+
+	/** @param showSelected false to draw no tab as selected, e.g. while the split window is minimized */
+	List<TabHit> drawTabs(Graphics2D g, List<Conversation> tabs, @Nullable Conversation active, boolean withAll,
+		int x, int y, int maxWidth, int height, Point mouse, Point offset, TabPager pager, boolean showSelected)
+	{
 		g.setFont(FontManager.getRunescapeSmallFont());
 		FontMetrics fm = g.getFontMetrics();
 		tabGap = nativeButtonGap();
@@ -293,7 +300,7 @@ class PmRenderer
 
 		if (withAll)
 		{
-			hits.add(drawTab(g, fm, sprite, null, active == null, tx, y, tabWidth(fm, null), height, mouse, offset));
+			hits.add(drawTab(g, fm, sprite, null, showSelected && active == null, tx, y, tabWidth(fm, null), height, mouse, offset));
 			tx += allWidth;
 		}
 
@@ -319,7 +326,7 @@ class PmRenderer
 		for (int i = first; i < first + count; i++)
 		{
 			Conversation c = tabs.get(i);
-			hits.add(drawTab(g, fm, sprite, c, c == active, tx, y, widths[i], height, mouse, offset));
+			hits.add(drawTab(g, fm, sprite, c, showSelected && c == active, tx, y, widths[i], height, mouse, offset));
 			tx += widths[i] + tabGap;
 		}
 
