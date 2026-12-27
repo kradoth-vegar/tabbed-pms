@@ -41,8 +41,10 @@ tabs always stay under the game's own interfaces, so they never cover the bank o
 Prefer the tabs somewhere else? Turn on the game's own **Split friends private chat** setting, and the tabs and
 conversations get their own window instead, with an optional **All** tab for every message. Hold **Alt** to
 see the window outlined, like RuneLite's other movable boxes, and drag to move it; drag the grip in the
-bottom-right corner to resize it. It keeps its distance to the nearest corner of the game window, so it stays
-clear of the chatbox when you resize RuneLite. Click the open tab to minimise the window to just its tabs.
+bottom-right corner to resize it. Until you move it, it sits right above the chatbox with its tabs where they'd
+be without split chat; once moved, it keeps its distance to the nearest corner of the game window, so it stays
+clear of the chatbox when you resize RuneLite. **Alt + right-click** puts it back in its default place. Click
+the open tab to minimise the window to just its tabs.
 
 Clicks on the message box go through to the game, and right-clicking a player's line gives the same options
 as a name in the chatbox. The tabs can sit above or below the messages, and **Fade messages** lets the

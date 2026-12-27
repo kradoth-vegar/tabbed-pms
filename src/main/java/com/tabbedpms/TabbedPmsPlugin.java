@@ -234,6 +234,11 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 				e.consume();
 				return e;
 			}
+			if (e.getButton() == MouseEvent.BUTTON3 && e.isAltDown() && windowOverlay.resetIfOver(e.getPoint()))
+			{
+				e.consume();
+				return e;
+			}
 			return handleMousePress(e);
 		}
 

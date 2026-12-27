@@ -84,7 +84,51 @@ class PmWindowOverlay extends Overlay implements TabSurface
 		}
 		// The size RuneLite kept from before the window placed itself
 		Dimension preferred = getPreferredSize();
-		return preferred != null ? preferred : DEFAULT_SIZE;
+		if (preferred != null)
+		{
+			return preferred;
+		}
+		// Until resized: as wide as the chatbox
+		Rectangle chat = chatboxBounds();
+		return chat != null ? new Dimension(Math.max(MIN_WIDTH, chat.width), DEFAULT_SIZE.height) : DEFAULT_SIZE;
+	}
+
+	/** Where the game's chatbox is on screen, as last seen while drawing (null while it isn't shown). */
+	private volatile Rectangle chatbox;
+
+	private Rectangle chatboxBounds()
+	{
+		return chatbox;
+	}
+
+	/** Where the tabs start when they sit above the chatbox (in line with the "All" chat button), or -1. */
+	private volatile int chatTabsLeft = -1;
+
+	/**
+	 * Client thread: look up where the chatbox is now: its message area while it's open, otherwise its row of
+	 * buttons, just like the tabs above the chatbox use.
+	 */
+	private void readChatbox()
+	{
+		net.runelite.api.widgets.Widget chat = client.getWidget(net.runelite.api.gameval.InterfaceID.Chatbox.CHATAREA);
+		if (chat == null || chat.isHidden())
+		{
+			chat = client.getWidget(net.runelite.api.gameval.InterfaceID.Chatbox.CONTROLS);
+		}
+		Rectangle r = chat != null && !chat.isHidden() ? chat.getBounds() : null;
+		chatbox = r != null && r.width > 0 && r.height > 0 ? r : null;
+
+		int left = -1;
+		net.runelite.api.widgets.Widget all = client.getWidget(net.runelite.api.gameval.InterfaceID.Chatbox.CHAT_ALL);
+		if (r != null && all != null && !all.isHidden())
+		{
+			Rectangle a = all.getBounds();
+			if (a.x > r.x && a.x < r.x + r.width / 2)
+			{
+				left = a.x;
+			}
+		}
+		chatTabsLeft = left;
 	}
 
 	private static final int ANCHOR_RIGHT = 1;
@@ -125,12 +169,43 @@ class PmWindowOverlay extends Overlay implements TabSurface
 		}
 		else
 		{
-			p = new Point(10, client.getCanvasHeight() - size.height - 200);
+			// Not placed yet: where the tabs sit when they're above the chatbox, so switching split chat on
+			// leaves the tabs in the same place (with the tabs at the top, the window sits right above the chatbox)
+			Rectangle chat = chatboxBounds();
+			if (chat != null)
+			{
+				int left = chatTabsLeft >= 0 ? chatTabsLeft : chat.x;
+				int y = config.windowTabs() == MinimizedTabs.BOTTOM
+					? chat.y - size.height + PAD
+					: chat.y - size.height - 2;
+				p = new Point(left - PAD, y);
+			}
+			else
+			{
+				p = new Point(10, client.getCanvasHeight() - size.height - 200);
+			}
 		}
 		// Keep it on screen
 		int x = Math.max(0, Math.min(p.x, client.getCanvasWidth() - 40));
 		int y = Math.max(0, Math.min(p.y, client.getCanvasHeight() - 20));
 		return new Point(x, y);
+	}
+
+	/** Alt + right-click on the window puts it back in its default place and size, like other overlays. */
+	synchronized boolean resetIfOver(Point p)
+	{
+		Rectangle window = windowBounds;
+		if (window == null || !window.contains(p))
+		{
+			return false;
+		}
+		for (String key : new String[]{"windowX", "windowY", "windowAnchor", "windowWidth", "windowHeight"})
+		{
+			configManager.unsetConfiguration(TabbedPmsConfig.GROUP, key);
+		}
+		setPreferredLocation(null);
+		setPreferredSize(null);
+		return true;
 	}
 
 	/** Alt + press on the window starts moving it. @return true if it did */
@@ -234,6 +309,7 @@ class PmWindowOverlay extends Overlay implements TabSurface
 			gripBounds = null;
 			return null;
 		}
+		readChatbox();
 		Dimension stored = currentSize();
 		Point location = currentLocation(stored);
 		g.translate(location.x, location.y);
