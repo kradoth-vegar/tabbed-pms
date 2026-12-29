@@ -1537,6 +1537,50 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		});
 	}
 
+	/**
+	 * Called from the panel (EDT): the messages in one conversation containing the text, across its saved
+	 * history and this session, oldest first. The callback runs on the EDT.
+	 */
+	void searchConversation(String key, String query, java.util.function.Consumer<List<PmMessage>> callback)
+	{
+		String q = query.toLowerCase(java.util.Locale.ROOT);
+		long account = loadedAccount;
+		String name;
+		List<PmMessage> inMemory;
+		synchronized (this)
+		{
+			Conversation c = conversations.get(key);
+			name = c != null ? c.getDisplayName() : key;
+			inMemory = c != null ? new ArrayList<>(c.getMessages()) : new ArrayList<>();
+		}
+		boolean onDisk = historyStore != null && keepsHistory() && account != -1;
+		executor.execute(() ->
+		{
+			Map<String, PmMessage> found = new java.util.LinkedHashMap<>();
+			if (onDisk)
+			{
+				for (HistoryStore.SavedMessage sm : historyStore.readAll(account, key))
+				{
+					if (sm.x != null && sm.x.toLowerCase(java.util.Locale.ROOT).contains(q))
+					{
+						found.put(HistoryStore.id(sm), new PmMessage(sm.t, sm.o, name, sm.x, sm.r));
+					}
+				}
+			}
+			// This session's messages too (with "Keep history: Nothing" they are the only ones)
+			for (PmMessage m : inMemory)
+			{
+				if (m.getText().toLowerCase(java.util.Locale.ROOT).contains(q))
+				{
+					found.putIfAbsent(m.getTimestamp() + "|" + m.isOutgoing() + "|" + m.getText(), m);
+				}
+			}
+			List<PmMessage> result = new ArrayList<>(found.values());
+			result.sort(Comparator.comparingLong(PmMessage::getTimestamp));
+			SwingUtilities.invokeLater(() -> callback.accept(result));
+		});
+	}
+
 	/** Called from the panel (EDT): conversations with a message containing the text, across all history. */
 	void searchHistory(String query, java.util.function.Consumer<Set<String>> callback)
 	{

@@ -60,7 +60,8 @@ whole conversation. The scrollbar is optional.
 The Tabbed Private Messages icon in the RuneLite sidebar opens a panel with all your conversations, newest first. It
 shows which friends are online and on which world, and how many unread messages each conversation has. You
 can search every message you've saved, load older messages, and start a new message from a list of online
-friends. Under a conversation, **Open tab** shows it in the tabs and **Reply (Tab)** opens the game's PM box.
+friends. In a conversation, the search field finds messages in all of its saved history, **Open tab** shows it
+in the tabs and **Reply (Tab)** opens the game's PM box.
 
 Your history is saved per account on your own computer, in `.runelite/plugin-data/tabbed-pms`. Nothing is
 sent anywhere. In the **History** settings you choose how long it's kept (forever, 7 days, 24 hours or not at

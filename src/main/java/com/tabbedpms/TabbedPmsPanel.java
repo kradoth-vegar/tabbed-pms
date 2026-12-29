@@ -59,6 +59,11 @@ class TabbedPmsPanel extends PluginPanel
 	private final JLabel ownNameLabel = new JLabel(" ");
 	private final JLabel ownWorldLabel = new JLabel(" ");
 	private final IconTextField search = new IconTextField();
+	/** Search inside the open conversation, across all its saved history. */
+	private final IconTextField chatSearch = new IconTextField();
+	/** What the open conversation is filtered by, or "" to show it normally. */
+	private String chatQuery = "";
+	private final javax.swing.Timer chatSearchTimer = new javax.swing.Timer(300, e -> runChatSearch());
 	private final JLabel countLabel = new JLabel();
 	private final JPanel listPanel = new JPanel();
 	private final JScrollPane listScroll;
@@ -253,7 +258,39 @@ class TabbedPmsPanel extends PluginPanel
 		chatTop.add(nameBox, BorderLayout.CENTER);
 		// Same width as the back button on the right, so the name is centred in the whole box
 		chatTop.add(Box.createHorizontalStrut(back.getPreferredSize().width), BorderLayout.EAST);
-		chat.add(chatTop, BorderLayout.NORTH);
+		chatSearch.setIcon(IconTextField.Icon.SEARCH);
+		chatSearch.setPreferredSize(new Dimension(PANEL_WIDTH, 30));
+		chatSearch.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		chatSearch.setHoverBackgroundColor(ColorScheme.DARK_GRAY_HOVER_COLOR);
+		chatSearch.setToolTipText("Search this conversation");
+		chatSearchTimer.setRepeats(false);
+		chatSearch.getDocument().addDocumentListener(new DocumentListener()
+		{
+			@Override
+			public void insertUpdate(DocumentEvent e)
+			{
+				chatSearchTimer.restart();
+			}
+
+			@Override
+			public void removeUpdate(DocumentEvent e)
+			{
+				chatSearchTimer.restart();
+			}
+
+			@Override
+			public void changedUpdate(DocumentEvent e)
+			{
+				chatSearchTimer.restart();
+			}
+		});
+		chatSearch.addClearListener(chatSearchTimer::restart);
+		JPanel chatHeader = new JPanel(new BorderLayout(0, 6));
+		chatHeader.setOpaque(false);
+		chatHeader.setBorder(new EmptyBorder(0, 0, 6, 0));
+		chatHeader.add(chatTop, BorderLayout.NORTH);
+		chatHeader.add(chatSearch, BorderLayout.SOUTH);
+		chat.add(chatHeader, BorderLayout.NORTH);
 
 		loadOlder.setFocusPainted(false);
 		loadOlder.setAlignmentX(Component.CENTER_ALIGNMENT);
@@ -784,6 +821,19 @@ class TabbedPmsPanel extends PluginPanel
 		{
 			olderMessages = new java.util.ArrayList<>();
 			olderExhausted = false;
+			// A new conversation starts unfiltered
+			if (!chatQuery.isEmpty() || !chatSearch.getText().isEmpty())
+			{
+				chatQuery = "";
+				chatSearchTimer.stop();
+				chatSearch.setText("");
+				chatSearchTimer.stop();
+			}
+		}
+		else if (!chatQuery.isEmpty())
+		{
+			// Keep showing the search results
+			return;
 		}
 		long last = messages.isEmpty() ? 0 : messages.get(messages.size() - 1).getTimestamp();
 		if (s.getKey().equals(shownChatKey) && messages.size() == shownChatSize && last == shownChatLast)
@@ -820,6 +870,19 @@ class TabbedPmsPanel extends PluginPanel
 			empty.setBorder(new EmptyBorder(10, 4, 0, 0));
 			messagesPanel.add(empty);
 		}
+		addMessages(messages);
+		messagesPanel.revalidate();
+		messagesPanel.repaint();
+		if (scrollToBottom)
+		{
+			SwingUtilities.invokeLater(() ->
+				messagesScroll.getVerticalScrollBar().setValue(messagesScroll.getVerticalScrollBar().getMaximum()));
+		}
+	}
+
+	/** The messages as bubbles, with a date line before each new day. */
+	private void addMessages(List<PmMessage> messages)
+	{
 		String lastDay = null;
 		SimpleDateFormat dayFormat = new SimpleDateFormat("EEEE d. MMMM", Locale.ENGLISH);
 		for (PmMessage m : messages)
@@ -842,13 +905,56 @@ class TabbedPmsPanel extends PluginPanel
 			messagesPanel.add(bubble(m));
 			messagesPanel.add(Box.createVerticalStrut(4));
 		}
+	}
+
+	/** Filters the open conversation by the search text, or shows it normally again when it's cleared. */
+	private void runChatSearch()
+	{
+		PanelState current = state;
+		PanelState.Summary s = current != null ? current.getSelected() : null;
+		if (s == null)
+		{
+			return;
+		}
+		String q = chatSearch.getText() == null ? "" : chatSearch.getText().trim();
+		chatQuery = q;
+		if (q.isEmpty())
+		{
+			// Back to the normal view
+			shownChatSize = -1;
+			showChat(s, current.getSelectedMessages());
+			return;
+		}
+		String key = s.getKey();
+		plugin.searchConversation(key, q, results ->
+		{
+			if (key.equals(shownChatKey) && q.equals(chatQuery))
+			{
+				renderSearchResults(results, q);
+			}
+		});
+	}
+
+	private void renderSearchResults(List<PmMessage> results, String query)
+	{
+		messagesPanel.removeAll();
+		JLabel header = new JLabel(results.isEmpty() ? "No messages contain \"" + query + "\""
+			: results.size() == 1 ? "1 message contains \"" + query + "\""
+			: results.size() + " messages contain \"" + query + "\"");
+		header.setFont(FontManager.getRunescapeSmallFont());
+		header.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		header.setBorder(new EmptyBorder(4, 4, 4, 0));
+		header.setAlignmentX(Component.LEFT_ALIGNMENT);
+		JPanel headerRow = new JPanel(new BorderLayout());
+		headerRow.setOpaque(false);
+		headerRow.add(header, BorderLayout.WEST);
+		headerRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, headerRow.getPreferredSize().height));
+		messagesPanel.add(headerRow);
+		addMessages(results);
 		messagesPanel.revalidate();
 		messagesPanel.repaint();
-		if (scrollToBottom)
-		{
-			SwingUtilities.invokeLater(() ->
-				messagesScroll.getVerticalScrollBar().setValue(messagesScroll.getVerticalScrollBar().getMaximum()));
-		}
+		SwingUtilities.invokeLater(() ->
+			messagesScroll.getVerticalScrollBar().setValue(messagesScroll.getVerticalScrollBar().getMaximum()));
 	}
 
 	private static final int OLDER_PAGE = 200;
