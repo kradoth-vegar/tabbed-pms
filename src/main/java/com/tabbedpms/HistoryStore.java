@@ -310,6 +310,31 @@ class HistoryStore
 		}
 	}
 
+	/** Deletes saved messages older than {@code cutoff} from every conversation of the account. */
+	void prune(long account, long cutoff)
+	{
+		for (String key : readIndex(account).conversations.keySet())
+		{
+			List<SavedMessage> all = readAll(account, key);
+			List<SavedMessage> kept = new ArrayList<>();
+			for (SavedMessage m : all)
+			{
+				if (m.t >= cutoff)
+				{
+					kept.add(m);
+				}
+			}
+			if (kept.isEmpty())
+			{
+				deleteConversation(account, key);
+			}
+			else if (kept.size() < all.size())
+			{
+				rewrite(account, key, kept);
+			}
+		}
+	}
+
 	/** Keeps only the newest {@code keep} messages of a conversation. */
 	void trim(long account, String key, int keep)
 	{

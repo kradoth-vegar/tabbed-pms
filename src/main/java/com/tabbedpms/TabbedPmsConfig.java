@@ -14,6 +14,13 @@ public interface TabbedPmsConfig extends Config
 	String GROUP = "tabbedpms";
 
 	@ConfigSection(
+		name = "History",
+		description = "How your PM history is kept and shown",
+		position = 19
+	)
+	String historySection = "history";
+
+	@ConfigSection(
 		name = "Split window",
 		description = "When the game's \"Split friends private chat\" setting is on, the PM tabs and conversations get "
 			+ "their own window instead of sitting above the chatbox. Hold Alt and drag to move it, and drag the grip "
@@ -331,16 +338,6 @@ public interface TabbedPmsConfig extends Config
 		return false;
 	}
 
-	@ConfigItem(
-		keyName = "saveHistory",
-		name = "Save history",
-		description = "Keep your PM history between sessions (stored on this computer, per account). Turning this off deletes the saved history for the logged-in account",
-		position = 11
-	)
-	default boolean saveHistory()
-	{
-		return true;
-	}
 
 	@ConfigItem(
 		keyName = "tabReply",
@@ -414,7 +411,8 @@ public interface TabbedPmsConfig extends Config
 		keyName = "dateSeparators",
 		name = "Date lines",
 		description = "Show a line with the date between messages from different days",
-		position = 8
+		position = 4,
+		section = historySection
 	)
 	default boolean dateSeparators()
 	{
@@ -447,10 +445,39 @@ public interface TabbedPmsConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "keepHistory",
+		name = "Keep history",
+		description = "How long your PMs are saved on this computer (per account). Older messages are deleted. "
+			+ "\"Nothing\" saves nothing and deletes the saved history; the other History settings then only "
+			+ "apply to this session's messages",
+		position = 1,
+		section = historySection
+	)
+	default HistoryRetention keepHistory()
+	{
+		return HistoryRetention.FOREVER;
+	}
+
+	@ConfigItem(
+		keyName = "tabHistory",
+		name = "Display history in tabs",
+		description = "How far back the tabs and the split window show messages. \"Nothing\" shows only this "
+			+ "session's messages. Never shows more than Keep history saves. The side panel always has all saved history",
+		position = 2,
+		section = historySection
+	)
+	default HistoryRetention tabHistory()
+	{
+		return HistoryRetention.FOREVER;
+	}
+
+	@ConfigItem(
 		keyName = "historyLimit",
 		name = "Messages per player",
-		description = "How many messages to keep per conversation in the saved history. The newest 500 are always kept in memory; older ones can be loaded in the side panel",
-		position = 12
+		description = "How many messages to keep per conversation in the saved history, on top of Keep history. "
+			+ "The newest 500 are always kept in memory; older ones can be loaded in the side panel",
+		position = 3,
+		section = historySection
 	)
 	default HistoryLimit historyLimit()
 	{
@@ -507,8 +534,8 @@ public interface TabbedPmsConfig extends Config
 		name = "Earlier sessions",
 		description = "Color of saved messages from before you logged in this time, so they stand apart from new ones. "
 			+ "Set the alpha to 0 to show them in the normal colors",
-		position = 7,
-		section = colorSection
+		position = 5,
+		section = historySection
 	)
 	default Color earlierSessionColor()
 	{

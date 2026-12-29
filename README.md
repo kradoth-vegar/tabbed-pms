@@ -63,11 +63,15 @@ can search every message you've saved, load older messages, and start a new mess
 friends. Under a conversation, **Open tab** shows it in the tabs and **Reply (Tab)** opens the game's PM box.
 
 Your history is saved per account on your own computer, in `.runelite/plugin-data/tabbed-pms`. Nothing is
-sent anywhere. Keep it unlimited or set a limit in the settings. If you only want the history and the panel,
+sent anywhere. In the **History** settings you choose how long it's kept (forever, 7 days, 24 hours or not at
+all) and how many messages per player, and **Delete history** under the list in the panel clears it (or **Delete this conversation** under a single
+conversation). If you
+only want the history and the panel,
 turn off **Show PM tabs** and the chat looks exactly as the game normally shows it.
 
 Messages from earlier sessions are shown in a colour of their own, so you can tell what's new since you logged
-in, and a line with the date separates messages from different days.
+in (and **Display history in tabs** decides how far back the tabs go: everything, 7 days, 24 hours or just this
+session), and a line with the date separates messages from different days.
 
 ![The side panel](docs/side-panel.png)
 
@@ -91,7 +95,6 @@ in, and a line with the date separates messages from different days.
 - **Notify on PM:** a RuneLite notification (sound, flash, tray message) when a PM arrives while its
   conversation isn't on screen. Off by default.
 - **Close idle tabs after:** close tabs without messages for a while. Off by default; pinned tabs stay.
-- **Date lines:** a line with the date between messages from different days. On by default.
 - **All tab**, **Tabs**, **Minimized tabs**, **Fade messages**, **On new PM**, **Scrollbar** and
   **Open window on send** for the split window.
 - Colours for names, message text, chat command highlights, earlier sessions, tab text, the flashing, the hover

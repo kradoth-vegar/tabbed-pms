@@ -364,6 +364,12 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	protected void startUp()
 	{
 		renderer.setIconLookup(this::iconOf);
+		// "Save history" turned off in an older version means "Keep history: Nothing"
+		if (configManager.getConfiguration(TabbedPmsConfig.GROUP, "keepHistory") == null
+			&& "false".equals(configManager.getConfiguration(TabbedPmsConfig.GROUP, "saveHistory")))
+		{
+			configManager.setConfiguration(TabbedPmsConfig.GROUP, "keepHistory", HistoryRetention.NOTHING);
+		}
 		// Turned on while logged in: count the session from now
 		renderer.setSessionStart(System.currentTimeMillis() / 1000 * 1000);
 		chatWidgets.setOnMessage(name ->
@@ -674,6 +680,10 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		{
 			emojis.updateState();
 		}
+		if (TabbedPmsConfig.GROUP.equals(event.getGroup()) && "keepHistory".equals(event.getKey()))
+		{
+			clientThread.invoke(() -> applyRetention(true));
+		}
 		if (TabbedPmsConfig.GROUP.equals(event.getGroup()) && "hideSidebarIcon".equals(event.getKey()))
 		{
 			SwingUtilities.invokeLater(() ->
@@ -737,6 +747,11 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	{
 		readGameSplitChat();
 		trackOfflineTabs();
+		// "Keep history": tidy what's shown about once a minute, and the saved files about once an hour
+		if (++ticksSinceRetention % 100 == 0)
+		{
+			applyRetention(ticksSinceRetention % 6000 == 0);
+		}
 		if (emojis != null)
 		{
 			emojis.learnPending();
@@ -1088,7 +1103,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 						conversations.remove(oldKey);
 					}
 					changed = true;
-					if (historyStore != null && config.saveHistory() && loadedAccount != -1)
+					if (historyStore != null && keepsHistory() && loadedAccount != -1)
 					{
 						long account = loadedAccount;
 						executor.execute(() -> historyStore.mergeInto(account, oldKey, key));
@@ -1266,12 +1281,23 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	private void loadHistory(long account)
 	{
 		loadedAccount = account;
-		if (historyStore == null || !config.saveHistory() || account == -1)
+		if (historyStore == null || account == -1)
 		{
 			return;
 		}
+		if (!keepsHistory())
+		{
+			// "Keep history: Nothing": nothing saved should be left
+			executor.execute(() -> historyStore.deleteAll(account));
+			return;
+		}
+		long cutoff = config.keepHistory().cutoff(System.currentTimeMillis());
 		executor.execute(() ->
 		{
+			if (cutoff > 0)
+			{
+				historyStore.prune(account, cutoff);
+			}
 			List<HistoryStore.Loaded> loaded = historyStore.load(account, MEMORY_MESSAGES);
 			clientThread.invoke(() -> mergeHistory(account, loaded));
 		});
@@ -1342,7 +1368,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	 */
 	private void persist(String name, PmMessage message)
 	{
-		if (historyStore == null || !config.saveHistory() || loadedAccount == -1)
+		if (historyStore == null || !keepsHistory() || loadedAccount == -1)
 		{
 			return;
 		}
@@ -1374,10 +1400,80 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		conversation.setStoredCount(stored);
 	}
 
+	/** Whether PMs are saved ("Keep history" is not "Nothing"). */
+	private boolean keepsHistory()
+	{
+		return config.keepHistory() != HistoryRetention.NOTHING;
+	}
+
+	private int ticksSinceRetention;
+
+	/**
+	 * Applies "Keep history": drops messages older than it allows from memory (and, with {@code disk}, from the
+	 * saved files), or with "Nothing" deletes the saved history. Client thread.
+	 */
+	private void applyRetention(boolean disk)
+	{
+		long account = loadedAccount;
+		HistoryRetention keep = config.keepHistory();
+		if (keep == HistoryRetention.NOTHING)
+		{
+			// This session's messages stay on screen; nothing stays on disk
+			if (disk && historyStore != null && account != -1)
+			{
+				executor.execute(() -> historyStore.deleteAll(account));
+			}
+			return;
+		}
+		long cutoff = keep.cutoff(System.currentTimeMillis());
+		if (cutoff <= 0)
+		{
+			return;
+		}
+		boolean changed = false;
+		for (Conversation c : getConversations())
+		{
+			changed |= c.removeOlderThan(cutoff);
+		}
+		if (changed)
+		{
+			rebuildAllMessages();
+			panelDirty = true;
+		}
+		if (disk && historyStore != null && account != -1)
+		{
+			executor.execute(() -> historyStore.prune(account, cutoff));
+		}
+	}
+
+	/** Called from the panel (EDT): delete all saved history for the logged-in account, and what is shown. */
+	void deleteAllHistory()
+	{
+		clientThread.invoke(() ->
+		{
+			long account = loadedAccount;
+			synchronized (this)
+			{
+				for (Conversation c : conversations.values())
+				{
+					c.clear();
+					c.setStoredCount(0);
+					c.setUnread(0);
+				}
+			}
+			rebuildAllMessages();
+			if (historyStore != null && account != -1)
+			{
+				executor.execute(() -> historyStore.deleteAll(account));
+			}
+			panelDirty = true;
+		});
+	}
+
 	/** Saves the small index of names soon, batching several changes into one write. */
 	private void scheduleSave()
 	{
-		if (historyStore == null || !config.saveHistory())
+		if (historyStore == null || !keepsHistory())
 		{
 			return;
 		}
@@ -1391,7 +1487,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	private void saveNow()
 	{
 		checkPendingCommands(true);
-		if (historyStore == null || !config.saveHistory() || loadedAccount == -1)
+		if (historyStore == null || !keepsHistory() || loadedAccount == -1)
 		{
 			return;
 		}
@@ -1419,7 +1515,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	void loadOlder(String key, int alreadyShown, int count, java.util.function.Consumer<List<PmMessage>> callback)
 	{
 		long account = loadedAccount;
-		if (historyStore == null || !config.saveHistory() || account == -1)
+		if (historyStore == null || !keepsHistory() || account == -1)
 		{
 			SwingUtilities.invokeLater(() -> callback.accept(new ArrayList<>()));
 			return;
@@ -1445,7 +1541,7 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	void searchHistory(String query, java.util.function.Consumer<Set<String>> callback)
 	{
 		long account = loadedAccount;
-		if (historyStore == null || !config.saveHistory() || account == -1)
+		if (historyStore == null || !keepsHistory() || account == -1)
 		{
 			return;
 		}

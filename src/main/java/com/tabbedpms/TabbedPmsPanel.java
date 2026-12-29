@@ -203,7 +203,27 @@ class TabbedPmsPanel extends PluginPanel
 		listScroll.setBorder(null);
 		listScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
 		listScroll.getVerticalScrollBar().setUnitIncrement(16);
-		center.add(listScroll, "list");
+		// "Delete history" under the list, asking first
+		JButton deleteHistory = new JButton("Delete history");
+		deleteHistory.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		deleteHistory.setForeground(new Color(220, 120, 120));
+		deleteHistory.setFocusPainted(false);
+		deleteHistory.setToolTipText("Delete all saved PM history for this account");
+		deleteHistory.addActionListener(e ->
+		{
+			int answer = javax.swing.JOptionPane.showConfirmDialog(this,
+				"Delete all saved PM history for this account?\nThis can't be undone.",
+				"Delete history", javax.swing.JOptionPane.YES_NO_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE);
+			if (answer == javax.swing.JOptionPane.YES_OPTION)
+			{
+				plugin.deleteAllHistory();
+			}
+		});
+		JPanel listCard = new JPanel(new BorderLayout(0, 6));
+		listCard.setOpaque(false);
+		listCard.add(listScroll, BorderLayout.CENTER);
+		listCard.add(deleteHistory, BorderLayout.SOUTH);
+		center.add(listCard, "list");
 
 		// ---- one conversation
 		JPanel chat = new JPanel(new BorderLayout());
@@ -275,7 +295,33 @@ class TabbedPmsPanel extends PluginPanel
 		replyBox.setOpaque(false);
 		replyBox.setBorder(new EmptyBorder(6, 0, 0, 0));
 		layoutReplyBox(true);
-		chat.add(replyBox, BorderLayout.SOUTH);
+		// "Delete this conversation" under the reply buttons, like "Delete history" under the list
+		JButton deleteChat = new JButton("Delete this conversation");
+		deleteChat.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		deleteChat.setForeground(new Color(220, 120, 120));
+		deleteChat.setFocusPainted(false);
+		deleteChat.setToolTipText("Delete this conversation and its saved history");
+		deleteChat.addActionListener(e ->
+		{
+			PanelState current = state;
+			PanelState.Summary selected = current != null ? current.getSelected() : null;
+			if (selected == null)
+			{
+				return;
+			}
+			int answer = JOptionPane.showConfirmDialog(this,
+				"Delete the whole conversation with " + selected.getName() + "?\nThis can't be undone.",
+				"Delete conversation", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+			if (answer == JOptionPane.YES_OPTION)
+			{
+				plugin.deleteConversation(selected.getKey());
+			}
+		});
+		JPanel chatBottom = new JPanel(new BorderLayout(0, 6));
+		chatBottom.setOpaque(false);
+		chatBottom.add(replyBox, BorderLayout.NORTH);
+		chatBottom.add(deleteChat, BorderLayout.SOUTH);
+		chat.add(chatBottom, BorderLayout.SOUTH);
 
 		center.add(chat, "chat");
 		center.add(buildFriendPicker(), "pick");

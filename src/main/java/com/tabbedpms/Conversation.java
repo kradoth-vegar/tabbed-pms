@@ -153,6 +153,17 @@ class Conversation
 		version++;
 	}
 
+	/** Drops messages older than {@code cutoff}. @return true if any were dropped */
+	synchronized boolean removeOlderThan(long cutoff)
+	{
+		boolean removed = messages.removeIf(m -> m.getTimestamp() < cutoff);
+		if (removed)
+		{
+			version++;
+		}
+		return removed;
+	}
+
 	void clear()
 	{
 		messages.clear();

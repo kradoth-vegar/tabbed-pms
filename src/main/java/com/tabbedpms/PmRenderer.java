@@ -1389,6 +1389,7 @@ class PmRenderer
 		// The date lines say "Today" and "Yesterday", so rebuild when the day changes
 		h = h * 31 + (config.dateSeparators() ? dayOf(System.currentTimeMillis()) : -1);
 		h = h * 31 + sessionStart;
+		h = h * 31 + sessionFilter();
 		return h;
 	}
 
@@ -1400,6 +1401,27 @@ class PmRenderer
 		long since)
 	{
 		FontMetrics fm = metrics();
+		return lines(cache, conversation, allMessages, allVersion, width, transparent, fm::stringWidth, since);
+	}
+
+	/** "Display history in tabs": the oldest message the tabs show, or 0 for all of them. */
+	private long sessionFilter()
+	{
+		HistoryRetention show = config.tabHistory();
+		if (show == HistoryRetention.NOTHING)
+		{
+			// Only this login's messages
+			return sessionStart;
+		}
+		// Whole minutes, so the drawn lines aren't rebuilt every frame
+		long minute = System.currentTimeMillis() / 60_000 * 60_000;
+		return show.cutoff(minute);
+	}
+
+	private List<List<Run>> lines(LineCache cache, @Nullable Conversation conversation, List<PmMessage> allMessages, int allVersion, int width, boolean transparent,
+		java.util.function.ToIntFunction<String> measure, long since)
+	{
+		since = Math.max(since, sessionFilter());
 		Object source = conversation != null ? conversation : allMessages;
 		int version = conversation != null ? conversation.getVersion() : allVersion;
 		long hash = (settingsHash() * 2 + (transparent ? 1 : 0)) * 31 + since;
@@ -1419,7 +1441,7 @@ class PmRenderer
 				}
 				messages = recent;
 			}
-			cache.store(key, version, width, hash, buildLines(messages, conversation != null, width, transparent, fm::stringWidth));
+			cache.store(key, version, width, hash, buildLines(messages, conversation != null, width, transparent, measure));
 		}
 		return cache.get();
 	}
@@ -1433,15 +1455,6 @@ class PmRenderer
 	List<List<Run>> lines(LineCache cache, @Nullable Conversation conversation, List<PmMessage> allMessages, int allVersion, int width, boolean transparent,
 		java.util.function.ToIntFunction<String> measure)
 	{
-		Object source = conversation != null ? conversation : allMessages;
-		int version = conversation != null ? conversation.getVersion() : allVersion;
-		long hash = settingsHash() * 2 + (transparent ? 1 : 0);
-		if (!cache.isValid(source == allMessages ? LineCache.class : source, version, width, hash))
-		{
-			List<PmMessage> messages = conversation != null ? conversation.getMessages() : allMessages;
-			cache.store(source == allMessages ? LineCache.class : source, version, width, hash,
-				buildLines(messages, conversation != null, width, transparent, measure));
-		}
-		return cache.get();
+		return lines(cache, conversation, allMessages, allVersion, width, transparent, measure, 0);
 	}
 }
