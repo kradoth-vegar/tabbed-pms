@@ -48,6 +48,10 @@ class PmWindowOverlay extends Overlay implements TabSurface
 	private Point moveStartLocation;
 	/** Size and place while being dragged; otherwise they come from the config. */
 	private volatile Dimension dragSize;
+	/** The window's full size as last drawn (with "Max lines", the height that fits its messages). */
+	private volatile Dimension lastSize;
+	/** The message line height, as last drawn. */
+	private volatile int lineHeight = -1;
 	private volatile Point dragLocation;
 	/** Where the window's place starts on screen (its top-left), as last drawn. */
 	private volatile Point origin;
@@ -193,6 +197,41 @@ class PmWindowOverlay extends Overlay implements TabSurface
 		return new Point(x, y);
 	}
 
+	/**
+	 * The top of the window while it's in its default place (never moved), or -1 when it has been moved or
+	 * isn't shown. The game's own split messages then sit right above it.
+	 */
+	synchronized int defaultPlaceTop()
+	{
+		Rectangle window = windowBounds;
+		if (window == null || moveStart != null || getPreferredLocation() != null
+			|| (config.windowX() >= 0 && config.windowY() >= 0)
+			// Nothing on screen without tabs: the messages then sit right above the chatbox
+			|| (plugin.getOpenTabs().isEmpty() && !config.windowAllTab()))
+		{
+			return -1;
+		}
+		// Worked out for this frame (the window may grow or shrink in it), not taken from the last one
+		Dimension stored = currentSize();
+		int fitted = fittedHeight(stored.width);
+		if (fitted > 0)
+		{
+			stored = new Dimension(stored.width, fitted);
+		}
+		int top = currentLocation(stored).y;
+		if (isMinimized() && config.minimizedTabs() == MinimizedTabs.BOTTOM)
+		{
+			top += stored.height - (renderer.tabHeight() + PAD * 2);
+		}
+		return top;
+	}
+
+	/** Without the "All" tab there is nothing to show until a player's tab is open. */
+	private boolean isMinimized()
+	{
+		return plugin.isWindowMinimized() || (!config.windowAllTab() && plugin.getActive() == null);
+	}
+
 	/** Alt + right-click on the window puts it back in its default place and size, like other overlays. */
 	synchronized boolean resetIfOver(Point p)
 	{
@@ -241,7 +280,8 @@ class PmWindowOverlay extends Overlay implements TabSurface
 			return false;
 		}
 		Point at = origin != null ? origin : dragLocation;
-		saveAnchored(at, currentSize());
+		Dimension shown = lastSize;
+		saveAnchored(at, shown != null ? shown : currentSize());
 		moveStart = null;
 		moveStartLocation = null;
 		dragLocation = null;
@@ -313,6 +353,13 @@ class PmWindowOverlay extends Overlay implements TabSurface
 		}
 		readChatbox();
 		Dimension stored = currentSize();
+		lineHeight = Math.max(8, renderer.lineHeight(g));
+		int fitted = fittedHeight(stored.width);
+		if (fitted > 0)
+		{
+			stored = new Dimension(stored.width, fitted);
+		}
+		lastSize = stored;
 		Point location = currentLocation(stored);
 		g.translate(location.x, location.y);
 		try
@@ -339,12 +386,13 @@ class PmWindowOverlay extends Overlay implements TabSurface
 			return;
 		}
 
-		Dimension size = new Dimension(Math.max(MIN_WIDTH, stored.width), Math.max(MIN_HEIGHT, stored.height));
+		Dimension size = new Dimension(Math.max(MIN_WIDTH, stored.width),
+			config.windowMaxLines() > 0 ? stored.height : Math.max(MIN_HEIGHT, stored.height));
 		origin = location;
 
 		int tabHeight = renderer.tabHeight();
 		// Without the "All" tab there is nothing to show until a player's tab is open
-		boolean minimized = plugin.isWindowMinimized() || (!config.windowAllTab() && plugin.getActive() == null);
+		boolean minimized = isMinimized();
 		int shiftY = 0;
 		if (minimized)
 		{
@@ -440,6 +488,30 @@ class PmWindowOverlay extends Overlay implements TabSurface
 		g.drawImage(layer, 0, 0, null);
 	}
 
+	/**
+	 * With "Max lines" set: the window's height for the lines it shows now (at least one, at most the max),
+	 * so it grows with the conversation. 0 when the height is the one dragged to.
+	 */
+	private int fittedHeight(int width)
+	{
+		int max = config.windowMaxLines();
+		if (max <= 0)
+		{
+			return 0;
+		}
+		int areaWidth = Math.max(MIN_WIDTH, width) - PAD * 2;
+		List<List<PmRenderer.Run>> lines = renderer.lines(cache, plugin.getActive(), plugin.getAllMessages(),
+			plugin.getAllVersion(), areaWidth - (config.windowScrollbar() ? 12 : 6), true, plugin.windowShowFrom());
+		int count = Math.max(1, Math.min(max, lines.size()));
+		if (lineHeight <= 0)
+		{
+			return 0;
+		}
+		int tabRow = PAD + renderer.tabHeight() + 1;
+		// The message area fits "count" lines (see PmRenderer.drawMessages), inside the box's padding
+		return tabRow + PAD * 2 + count * lineHeight + 3;
+	}
+
 	/** The message box: background, border, the conversation and the resize grip. */
 	private void drawBox(Graphics2D g, Dimension size, int boxTop, int boxBottom, Conversation active, Point mouse, Point offset)
 	{
@@ -520,7 +592,10 @@ class PmWindowOverlay extends Overlay implements TabSurface
 			return false;
 		}
 		int w = Math.max(MIN_WIDTH, resizeStartSize.width + p.x - resizeStart.x);
-		int h = Math.max(MIN_HEIGHT, resizeStartSize.height + p.y - resizeStart.y);
+		// With "Max lines" the height follows the messages, so the grip only changes the width
+		int h = config.windowMaxLines() > 0
+			? (config.windowHeight() > 0 ? config.windowHeight() : DEFAULT_SIZE.height)
+			: Math.max(MIN_HEIGHT, resizeStartSize.height + p.y - resizeStart.y);
 		dragSize = new Dimension(w, h);
 		return true;
 	}
@@ -541,7 +616,8 @@ class PmWindowOverlay extends Overlay implements TabSurface
 			if (at != null)
 			{
 				// Same place on screen, measured from the corner that suits the new size
-				saveAnchored(at, size);
+				Dimension shown = lastSize;
+				saveAnchored(at, config.windowMaxLines() > 0 && shown != null ? new Dimension(size.width, shown.height) : size);
 			}
 		}
 		resizeStart = null;

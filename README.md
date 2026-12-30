@@ -51,7 +51,13 @@ Clicks on the message box go through to the game, and right-clicking a player's 
 as a name in the chatbox. The tabs can sit above or below the messages, and **Fade messages** lets the
 conversation fade out from the top down after a while without PMs, like the game's split chat. Only a PM in
 the conversation you're looking at brings it back, and you can choose to see just the new messages or the
-whole conversation. The scrollbar is optional.
+whole conversation. The scrollbar is optional. With **Max lines** (8 by default) the window grows with the
+messages it shows, up to that many lines, so it never stands empty above the chatbox; the grip then only
+changes its width. Set it to 0 to keep the height you drag it to.
+
+The game's own messages in the split chat area, like the system update countdown and friends logging in or
+out, still show. While the window is in its default place they sit right above it; once you move the window,
+they go back to their usual place above the chatbox.
 
 ![The split window](docs/window.png)
 
@@ -96,7 +102,7 @@ session), and a line with the date separates messages from different days.
 - **Notify on PM:** a RuneLite notification (sound, flash, tray message) when a PM arrives while its
   conversation isn't on screen. Off by default.
 - **Close idle tabs after:** close tabs without messages for a while. Off by default; pinned tabs stay.
-- **All tab**, **Tabs**, **Minimized tabs**, **Fade messages**, **On new PM**, **Scrollbar** and
+- **All tab**, **Tabs**, **Minimized tabs**, **Fade messages**, **On new PM**, **Scrollbar**, **Max lines** and
   **Open window on send** for the split window.
 - Colours for names, message text, chat command highlights, earlier sessions, tab text, the flashing, the hover
   box and the window.

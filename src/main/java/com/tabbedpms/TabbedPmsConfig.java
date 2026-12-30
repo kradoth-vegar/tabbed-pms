@@ -314,6 +314,21 @@ public interface TabbedPmsConfig extends Config
 		return false;
 	}
 
+	@net.runelite.client.config.Range(min = 0, max = 30)
+	@ConfigItem(
+		keyName = "windowMaxLines",
+		name = "Max lines",
+		description = "The split window grows with the lines it shows, up to this many, and keeps the bottom edge "
+			+ "where it is (top edge when it's near the top of the screen). The grip then only changes the width. "
+			+ "0 keeps the height you drag it to",
+		position = 10,
+		section = windowSection
+	)
+	default int windowMaxLines()
+	{
+		return 8;
+	}
+
 	@net.runelite.client.config.Range(min = 1, max = 20)
 	@ConfigItem(
 		keyName = "maxVisibleTabs",

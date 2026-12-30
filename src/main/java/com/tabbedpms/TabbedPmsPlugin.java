@@ -653,7 +653,10 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	@Subscribe
 	public void onScriptCallbackEvent(ScriptCallbackEvent event)
 	{
-		if (!"chatFilterCheck".equals(event.getEventName()) || config.showInNormalChat() || !config.showTabs())
+		// With split chat on the PMs are in the split window, so the game's split lines keep only its own
+		// messages (system update countdown, login notifications, broadcasts)
+		if (!"chatFilterCheck".equals(event.getEventName()) || !config.showTabs()
+			|| (config.showInNormalChat() && !isSplitWindow()))
 		{
 			return;
 		}
@@ -1933,10 +1936,10 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			return;
 		}
 
-		// With the tabs off the chat is left exactly as the game shows it
-		// The split window shows the PMs, so the game's own split lines above the chatbox never do
-		boolean hideSplit = config.showTabs();
-		setHidden(InterfaceID.PmChat.CONTAINER, hideSplit);
+		// With the tabs off the chat is left exactly as the game shows it. The game's split lines hold no PMs
+		// (they're filtered out), only its own messages, which sit right above the split window while that
+		// is in its default place
+		setHidden(InterfaceID.PmChat.CONTAINER, false);
 
 		Widget chatArea = client.getWidget(InterfaceID.Chatbox.CHATAREA);
 		boolean chatOpen = chatArea != null && !chatArea.isHidden();
@@ -1958,7 +1961,8 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		// Move the broadcast/news box and split PMs up so the tabs don't cover them
 		int shift = tabsInChatbox ? renderer.tabHeight() : 0;
 		shift(InterfaceID.Chatbox.CHATCRM, tabsInChatbox ? crmShift(chatArea, shift) : 0);
-		shift(InterfaceID.PmChat.CONTAINER, hideSplit ? 0 : shift);
+		shift(InterfaceID.PmChat.CONTAINER, tabsInChatbox ? shift : splitLinesLift());
+		splitShiftForChatbox = tabsInChatbox ? shift : -1;
 
 		measureChatLayout();
 		ChatLayout measured = chatLayout;
@@ -2050,6 +2054,12 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		// The game redraws its chat scrollbar for the normal chat when the chat updates or is scrolled.
 		// Put the thumb straight back so it doesn't flicker between the two positions.
 		int id = event.getScriptId();
+		if (id == SPLIT_CHAT_BUILDER && splitShiftForChatbox < 0 && client.getGameState() == GameState.LOGGED_IN)
+		{
+			// The game just rebuilt its split lines (a new message, a line timing out, ...): place them again
+			// right away, or they show in their usual place for a frame
+			shift(InterfaceID.PmChat.CONTAINER, splitLinesLift());
+		}
 		if (conversationDrawnByGame && (id == ScriptID.UPDATE_SCROLLBAR || id == ScriptID.BUILD_CHATBOX))
 		{
 			placeScrollbar();
@@ -2132,6 +2142,73 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 		}
 	}
 
+	/** The game's script that builds its split private chat lines (the update countdown, notifications, PMs). */
+	private static final int SPLIT_CHAT_BUILDER = 89;
+	/** The split lines' shift for the tabs above the chatbox, or -1 while they follow the split window. */
+	private int splitShiftForChatbox = -1;
+	/** The last lift worked out, kept while the game has no split lines to measure. */
+	private int lastSplitLift;
+
+	/** How far to move the game's split lines up so they sit above the split window, or 0 to leave them. */
+	private int splitLinesLift()
+	{
+		Widget container = client.getWidget(InterfaceID.PmChat.CONTAINER);
+		if (container == null || !config.showTabs() || !isSplitWindow())
+		{
+			lastSplitLift = 0;
+			return 0;
+		}
+		// Right above the split window in its default place, otherwise right above the chatbox (the game
+		// leaves room for several lines there, so a single line would float well above it)
+		int target = windowOverlay.defaultPlaceTop();
+		if (target < 0)
+		{
+			Widget chat = client.getWidget(InterfaceID.Chatbox.CHATAREA);
+			if (chat == null || chat.isHidden())
+			{
+				chat = client.getWidget(InterfaceID.Chatbox.CONTROLS);
+			}
+			if (chat == null || chat.isHidden())
+			{
+				lastSplitLift = 0;
+				return 0;
+			}
+			target = chat.getCanvasLocation().getY();
+		}
+		int bottom = -1;
+		for (Widget[] kids : new Widget[][]{container.getDynamicChildren(), container.getStaticChildren()})
+		{
+			if (kids == null)
+			{
+				continue;
+			}
+			for (Widget c : kids)
+			{
+				if (c != null && !c.isSelfHidden() && c.getHeight() > 0 && c.getWidth() > 0
+					&& (c.getType() != net.runelite.api.widgets.WidgetType.TEXT
+						|| (c.getText() != null && !c.getText().isEmpty())))
+				{
+					bottom = Math.max(bottom, c.getRelativeY() + c.getHeight());
+				}
+			}
+		}
+		if (bottom < 0)
+		{
+			// No lines right now: stay where we were, so a line that appears later in this frame is already
+			// in its place
+			return lastSplitLift;
+		}
+		// Where the lines end without our shift. Measured from the parent, which doesn't move: the container's
+		// own place on screen is only updated when it's drawn, so it lags behind a shift
+		int[] state = shifted.get(InterfaceID.PmChat.CONTAINER);
+		int baseY = state != null ? state[1] : container.getRelativeY();
+		Widget parent = container.getParent();
+		int parentY = parent != null ? parent.getCanvasLocation().getY() : 0;
+		int linesBottom = parentY + baseY + bottom;
+		lastSplitLift = linesBottom - (target - 2);
+		return lastSplitLift;
+	}
+
 	private void shift(int widgetId, int amount)
 	{
 		Widget w = client.getWidget(widgetId);
@@ -2171,6 +2248,9 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			state[5] = amount;
 			w.revalidate();
 		}
+		// The forced place only takes effect at the next layout; set it now so this frame draws it there
+		w.setRelativeX(state[0]);
+		w.setRelativeY(state[1] - amount);
 	}
 
 	/**
