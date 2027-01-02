@@ -198,33 +198,49 @@ class PmWindowOverlay extends Overlay implements TabSurface
 	}
 
 	/**
-	 * The top of the window while it's in its default place (never moved), or -1 when it has been moved or
-	 * isn't shown. The game's own split messages then sit right above it.
+	 * The top of the window while it sits on the chatbox (where the game's split lines would be), or -1 when
+	 * it's somewhere else or isn't shown. The game's own split messages then sit right above it.
 	 */
 	synchronized int defaultPlaceTop()
 	{
 		Rectangle window = windowBounds;
-		if (window == null || moveStart != null || getPreferredLocation() != null
-			|| (config.windowX() >= 0 && config.windowY() >= 0)
+		Rectangle chat = chatbox;
+		if (window == null || chat == null
 			// Nothing on screen without tabs: the messages then sit right above the chatbox
 			|| (plugin.getOpenTabs().isEmpty() && !config.windowAllTab()))
 		{
 			return -1;
 		}
-		// Worked out for this frame (the window may grow or shrink in it), not taken from the last one
+		// Worked out for this frame (the window may grow, shrink or move in it), not taken from the last one
 		Dimension stored = currentSize();
 		int fitted = fittedHeight(stored.width);
 		if (fitted > 0)
 		{
 			stored = new Dimension(stored.width, fitted);
 		}
-		int top = currentLocation(stored).y;
-		if (isMinimized() && config.minimizedTabs() == MinimizedTabs.BOTTOM)
+		Point at = currentLocation(stored);
+		int top = at.y;
+		int bottom = at.y + stored.height;
+		if (isMinimized())
 		{
-			top += stored.height - (renderer.tabHeight() + PAD * 2);
+			int minimizedHeight = renderer.tabHeight() + PAD * 2;
+			if (config.minimizedTabs() == MinimizedTabs.BOTTOM)
+			{
+				top = bottom - minimizedHeight;
+			}
+			else
+			{
+				bottom = top + minimizedHeight;
+			}
 		}
-		return top;
+		// On the chatbox: its bottom edge close above the chatbox's top, over the chatbox's left part
+		boolean onChatbox = bottom >= chat.y - CHATBOX_GAP && top < chat.y
+			&& at.x < chat.x + chat.width / 2 && at.x + stored.width > chat.x;
+		return onChatbox ? top : -1;
 	}
+
+	/** How far above the chatbox the window may end and still count as sitting on it. */
+	private static final int CHATBOX_GAP = 40;
 
 	/** Without the "All" tab there is nothing to show until a player's tab is open. */
 	private boolean isMinimized()

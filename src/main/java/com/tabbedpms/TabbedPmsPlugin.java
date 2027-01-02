@@ -43,6 +43,7 @@ import net.runelite.api.events.GameTick;
 import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.events.ScriptCallbackEvent;
 import net.runelite.api.events.ScriptPostFired;
+import net.runelite.api.events.ScriptPreFired;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.VarClientID;
 import net.runelite.api.widgets.Widget;
@@ -653,10 +654,15 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 	@Subscribe
 	public void onScriptCallbackEvent(ScriptCallbackEvent event)
 	{
+		if (!"chatFilterCheck".equals(event.getEventName()) || !config.showTabs())
+		{
+			return;
+		}
 		// With split chat on the PMs are in the split window, so the game's split lines keep only its own
-		// messages (system update countdown, login notifications, broadcasts)
-		if (!"chatFilterCheck".equals(event.getEventName()) || !config.showTabs()
-			|| (config.showInNormalChat() && !isSplitWindow()))
+		// messages (system update countdown, login notifications, broadcasts). The chatbox is left as the
+		// game has it (its Private tab still lists them). With split chat off, "Show PMs in normal chat" decides
+		boolean hide = buildingSplitLines ? isSplitWindow() : !isSplitWindow() && !config.showInNormalChat();
+		if (!hide)
 		{
 			return;
 		}
@@ -2048,9 +2054,25 @@ public class TabbedPmsPlugin extends Plugin implements KeyListener
 			chatWidgets.getVisibleLines(), chatWidgets.getTotalLines());
 	}
 
+	/** True while the game builds its split chat lines (the same message filter runs for the chatbox too). */
+	private boolean buildingSplitLines;
+
+	@Subscribe
+	public void onScriptPreFired(ScriptPreFired event)
+	{
+		if (event.getScriptId() == SPLIT_CHAT_BUILDER)
+		{
+			buildingSplitLines = true;
+		}
+	}
+
 	@Subscribe
 	public void onScriptPostFired(ScriptPostFired event)
 	{
+		if (event.getScriptId() == SPLIT_CHAT_BUILDER)
+		{
+			buildingSplitLines = false;
+		}
 		// The game redraws its chat scrollbar for the normal chat when the chat updates or is scrolled.
 		// Put the thumb straight back so it doesn't flicker between the two positions.
 		int id = event.getScriptId();

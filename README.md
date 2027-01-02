@@ -56,8 +56,9 @@ messages it shows, up to that many lines, so it never stands empty above the cha
 changes its width. Set it to 0 to keep the height you drag it to.
 
 The game's own messages in the split chat area, like the system update countdown and friends logging in or
-out, still show. While the window is in its default place they sit right above it; once you move the window,
-they go back to their usual place above the chatbox.
+out, still show. While the window sits on top of the chatbox they sit right above it; once you move the
+window elsewhere, or no tabs are open, they sit right above the chatbox. The chatbox's Private tab still lists
+your PMs.
 
 ![The split window](docs/window.png)
 
